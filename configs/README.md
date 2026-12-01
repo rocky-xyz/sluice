@@ -29,3 +29,10 @@ candidates: only the gate above makes a pipeline champion.
 `patterns/vN.toml` holds the candlestick rules of the pattern study, and
 `universe/` the fixed stock lists it runs on (today's S&P 500, read once, with
 the date it was read: looked back on, it carries survivorship bias).
+
+`council/vN.toml` configures the multi-model council (docs in the README): the
+models that each weigh three scenarios, the Claude chair, the bands and the
+prompts, and the pipeline version whose analysts run first. `council/CURRENT`
+names the version `sluice` runs. The council runs only for decisions made now,
+never in a backtest, so the evolution loop neither reads nor writes it; a
+change to a version that has been run is a new file.

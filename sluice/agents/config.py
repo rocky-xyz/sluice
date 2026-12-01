@@ -1,11 +1,15 @@
 import hashlib
+import re
 import tomllib
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from sluice.agents import indicators
+from sluice.agents.llm import ANTHROPIC_KEY, Effort, key_for
+from sluice.agents.state import make_run_id
 
 CONFIG_ROOT = Path("configs")
 # The analysts a config may pick (docs/specs/10-configurable-components.md), in the
@@ -150,3 +154,138 @@ def load_config(version: str = "v1", root: Path = CONFIG_ROOT) -> PipelineConfig
         digest=hashlib.sha256(raw).hexdigest()[:8],
         **tomllib.loads(raw.decode()),
     )
+
+
+# The council (docs/specs/13-multi-model.md): models of several makers each weigh three
+# scenarios, code pools them, a Claude chair rates. It runs only for decisions made now, never
+# in a backtest, so it is not a pipeline config and the evolution loop neither reads nor writes it.
+COUNCIL_POINTER = "CURRENT"  # names the version `sluice` runs, as pipeline/CHAMPION does
+_MEMBER_NAME = re.compile(r"[a-z][a-z0-9_]*")  # a member's name becomes part of a node's name
+
+
+def _is_claude(model: str) -> bool:
+    return key_for(model) == ANTHROPIC_KEY
+
+
+class BandsConfig(BaseModel):
+    """How the up / base / down bands are set: ±k × 1.4826 × MAD of trailing excess returns."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    window_days: int = Field(gt=0)  # trading days of 10-day excess returns behind the scale
+    min_samples: int = Field(gt=0)  # fewer usable returns: the run stops before any model call
+    k: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _enough_room(self) -> Self:
+        if self.min_samples > self.window_days:
+            raise ValueError("[bands] min_samples is more than window_days could ever give")
+        return self
+
+
+class ChairConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    model: str = Field(min_length=1)
+    effort: Effort
+
+
+class DispersionConfig(BaseModel):
+    """Where the members' mean pairwise total-variation distance turns medium, then high."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    low: float
+    high: float
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not 0 < self.low < self.high < 1:
+            raise ValueError("[dispersion] needs 0 < low < high < 1")
+        return self
+
+
+class CouncilPrompts(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    member: str = Field(min_length=1)
+    chair: str = Field(min_length=1)
+
+
+class CouncilConfig(BaseModel):
+    """One version of the council. `digest` covers the pipeline file it names too."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    version: str  # the file's name
+    digest: str  # short hash of this file and the pipeline file together
+    pipeline: str  # whose prefetch and analysts run: a version, never CHAMPION
+    temperature: float = Field(ge=0)  # the members'; Claude takes none
+    retries: int = Field(ge=0)  # per answer, as in the pipeline configs
+    bands: BandsConfig
+    members: dict[str, str]  # name -> model; the route follows the prefix
+    chair: ChairConfig
+    dispersion: DispersionConfig
+    prompts: CouncilPrompts
+
+    @field_validator("pipeline")
+    @classmethod
+    def _a_version(cls, pipeline: str) -> str:
+        if pipeline == "CHAMPION":
+            raise ValueError("pipeline must name a version, not CHAMPION, which moves")
+        return pipeline
+
+    @field_validator("members")
+    @classmethod
+    def _members(cls, members: dict[str, str]) -> dict[str, str]:
+        if len(members) < 2:
+            raise ValueError("[members] needs at least two members")
+        if bad := sorted(name for name in members if not _MEMBER_NAME.fullmatch(name)):
+            raise ValueError(
+                f"member names are lowercase letters, digits and _: not {', '.join(bad)}"
+            )
+        models = list(members.values())
+        if repeated := sorted({m for m in models if models.count(m) > 1}):
+            raise ValueError(f"[members] names {', '.join(repeated)} more than once")
+        for model in models:
+            key_for(model)  # an unknown prefix: no provider to route it to
+        if claude := sorted(m for m in models if _is_claude(m)):
+            raise ValueError(f"Claude may only be the chair, not a member: {', '.join(claude)}")
+        return members
+
+    @field_validator("chair")
+    @classmethod
+    def _claude_chairs(cls, chair: ChairConfig) -> ChairConfig:
+        key_for(chair.model)
+        if not _is_claude(chair.model):
+            raise ValueError(f"the chair must be a Claude model, not {chair.model}")
+        return chair
+
+    def required_keys(self, pipeline: PipelineConfig) -> tuple[str, ...]:
+        """The environment variables a run needs for its models, the analysts' included."""
+        models = {*self.members.values(), self.chair.model, *pipeline.models.values()}
+        return tuple(sorted({key_for(model) for model in models}))
+
+
+def load_council(version: str, root: Path = CONFIG_ROOT) -> CouncilConfig:
+    """Read `<root>/council/<version>.toml`; the pipeline it names must load too."""
+    raw = (root / "council" / f"{version}.toml").read_bytes()
+    fields = tomllib.loads(raw.decode())
+    pipeline = fields.get("pipeline")
+    config = CouncilConfig(version=version, digest="", **fields)  # checks the fields first
+    path = root / "pipeline" / f"{pipeline}.toml"
+    if not path.is_file():
+        raise ValueError(f"council {version} names pipeline {pipeline}, which has no file {path}")
+    pipeline_raw = path.read_bytes()
+    load_config(pipeline, root)  # a pipeline that would not run is refused here, not mid-run
+    digest = hashlib.sha256(raw + b"\0" + pipeline_raw).hexdigest()[:8]
+    return config.model_copy(update={"digest": digest})
+
+
+def current_council(root: Path = CONFIG_ROOT) -> str:
+    return (root / "council" / COUNCIL_POINTER).read_text().strip()
+
+
+def council_run_id(ticker: str, decision_time: datetime, council: CouncilConfig) -> str:
+    """A council run's id: the pipeline's form, its config part `council-<version>`."""
+    return make_run_id(ticker, decision_time, f"council-{council.version}", council.digest, 0)
