@@ -164,7 +164,7 @@ def test_every_cell_is_run_saved_and_listed(world):
     first = listed[0]
     assert (first["status"], first["rating"], first["confidence"]) == ("ok", "overweight", 0.6)
     assert (first["calls"], first["gaps"]) == (4, 0)
-    assert first["tokens"] == {"fast-model": [300, 60], "deep-model": [100, 20]}
+    assert first["tokens"] == {"deepseek-fast": [300, 60], "deepseek-deep": [100, 20]}
 
 
 def test_each_cell_only_sees_news_from_before_its_own_day(world):
@@ -260,5 +260,5 @@ def test_a_rerun_of_finished_cells_makes_no_new_calls_to_pay_for(world):
     harness.llm = CachedLLM(CallCache(world / "llm.db"), harness.model, on_event=again)
     harness.run(cells)  # both cells come back from their checkpoints
     llm, _ = first.snapshot()
-    assert (llm["fast-model"].new_calls, llm["deep-model"].new_calls) == (6, 2)
+    assert (llm["deepseek-fast"].new_calls, llm["deepseek-deep"].new_calls) == (6, 2)
     assert again.snapshot() == ({}, Usage())

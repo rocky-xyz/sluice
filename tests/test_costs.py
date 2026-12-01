@@ -6,6 +6,7 @@ import pytest
 from sluice.agents.events import JevCalled, LLMCalled, NodeStarted
 from sluice.costs import (
     BEIJING,
+    FLAT_PRICES,
     JEV_PER_MILLION,
     Spend,
     Tally,
@@ -70,6 +71,27 @@ def test_jev_bills_new_input_tokens_at_one_rate_whatever_the_hour():
     assert spend(t, beijing(30, 10), beijing(30, 10)).high == pytest.approx(JEV_PER_MILLION)
     assert spend(t, beijing(31, 10), beijing(31, 10)).low == pytest.approx(JEV_PER_MILLION)
     assert JEV_PER_MILLION == pytest.approx(0.042, abs=0.001)
+
+
+def test_claude_and_openrouter_models_cost_the_same_at_any_hour():
+    t = tally(
+        LLMCalled("chair", "claude-opus-5-5", 1_000_000, 100_000, cached=False),
+        LLMCalled("gemini", "openrouter:google/gemini-4-argon", 500_000, 0, cached=False),
+        LLMCalled("chair", "claude-opus-5-5", 9_000_000, 9_000_000, cached=True),
+        flash(1_000_000, 0),
+    )
+    flat = 4.0 + 0.1 * 20.0 + 0.5 * 4.0
+    at_peak = spend(t, beijing(30, 10), beijing(30, 10))
+    off = spend(t, beijing(31, 10), beijing(31, 10))
+    assert at_peak.high == pytest.approx(flat + 0.3)
+    assert off.low == pytest.approx(flat + 0.15)  # only the DeepSeek call is halved
+    assert at_peak.unpriced == off.unpriced == ()
+
+
+def test_the_council_models_are_priced():
+    assert set(FLAT_PRICES) == {
+        "claude-opus-5-5", "openrouter:google/gemini-4-argon", "openrouter:qwen/qwen4-max",
+    }  # fmt: skip
 
 
 def test_a_model_without_a_price_is_named_not_guessed():

@@ -1,8 +1,8 @@
 import hashlib
 import json
 import time
-from collections.abc import Callable
-from typing import Literal, Protocol, TypeVar
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, Protocol, TypeVar
 
 import requests
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,6 +13,17 @@ from sluice.agents.events import LLMCalled, OnEvent, current_node, emit
 ENV_KEY = "DEEPSEEK_API_KEY"
 BASE_URL = "https://api.deepseek.com"
 TIMEOUT = 300  # seconds; the deep model can think for minutes
+# The council's other providers (docs/specs/13). A model name says whose it is: a DeepSeek
+# model by its own name, a member reached through OpenRouter by this prefix before
+# OpenRouter's name for it, and Claude by its own name.
+OPENROUTER = "openrouter:"
+OPENROUTER_KEY = "OPENROUTER_API_KEY"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+ANTHROPIC_KEY = "ANTHROPIC_API_KEY"
+CLAUDE_MAX_TOKENS = 16000  # thinking included; the chair's answer is a short JSON object
+# Lets another Claude model answer when the one asked declines on safety grounds.
+CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 # Default retries per answer, shared by failed requests and answers that fail the caller's check.
 RETRIES = 2
 # Seconds before re-sending a failed request; the last one repeats when there are more retries.
@@ -75,6 +86,8 @@ class LLMRequest(BaseModel):
     tools: tuple[ToolSpec, ...] = ()
     # "none" makes the model answer in text although tools are listed: the last turn of a loop.
     tool_choice: Literal["auto", "none"] | None = None
+    # How hard Claude thinks (docs/specs/13); only Claude takes it.
+    effort: Effort | None = None
 
 
 class LLMResponse(BaseModel):
@@ -85,6 +98,8 @@ class LLMResponse(BaseModel):
     cached: bool = False  # True when no call was made for this answer
     tool_calls: tuple[ToolCall, ...] = ()
     finish_reason: str | None = None  # "stop", "tool_calls", "length", ...
+    # Set when another model than the one asked gave the answer: Claude's refusal fallback.
+    served_model: str | None = None
 
 
 class Completer(Protocol):
@@ -103,9 +118,9 @@ def cache_key(request: LLMRequest, repeat: int = 0, attempt: int = 0) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-# Fields added for function calling (task 9.2), left out of the key while empty, so that every
-# request made before them keeps the key it was cached under.
-_REQUEST_EXTRAS = {"tools": (), "tool_choice": None}
+# Fields added for function calling (task 9.2) and for Claude (docs/specs/13), left out of the
+# key while empty, so that every request made before them keeps the key it was cached under.
+_REQUEST_EXTRAS = {"tools": (), "tool_choice": None, "effort": None}
 _MESSAGE_EXTRAS = {"tool_calls": (), "tool_call_id": None, "reasoning_content": None}
 
 
@@ -137,21 +152,29 @@ def _wire(message: Message) -> dict:
 
 
 class DeepSeekClient:
-    """One chat completion per call, no retries. The key travels in a header."""
+    """One chat completion per call, no retries. The key travels in a header.
+
+    OpenRouter speaks the same API: `openrouter_client` is this client pointed
+    there, taking the prefix off the model name before sending it.
+    """
 
     def __init__(
         self,
         api_key: str,
         base_url: str = BASE_URL,
         post: Callable[..., requests.Response] = requests.post,
+        model_prefix: str = "",
     ) -> None:
         self._api_key = api_key
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._post = post
+        self._prefix = model_prefix
 
     def complete(self, request: LLMRequest) -> LLMResponse:
+        if request.effort is not None:  # it is in the cache key: ignoring it would mislabel
+            raise LLMError(f"{request.model} takes no effort setting", retryable=False)
         body: dict[str, object] = {
-            "model": request.model,
+            "model": request.model.removeprefix(self._prefix),
             "messages": [_wire(m) for m in request.messages],
             "temperature": request.temperature,
             "stream": False,
@@ -192,7 +215,8 @@ class DeepSeekClient:
             )
             return LLMResponse(
                 text=message.get("content") or "",
-                reasoning=message.get("reasoning_content") or None,
+                # DeepSeek's name for the thinking, then OpenRouter's
+                reasoning=message.get("reasoning_content") or message.get("reasoning") or None,
                 input_tokens=usage.get("prompt_tokens", 0),
                 output_tokens=usage.get("completion_tokens", 0),
                 tool_calls=calls,
@@ -200,6 +224,120 @@ class DeepSeekClient:
             )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError(f"unexpected answer: {response.text[:200]}", retryable=True) from exc
+
+
+def openrouter_client(
+    api_key: str, post: Callable[..., requests.Response] = requests.post
+) -> DeepSeekClient:
+    """The council's Gemini and Qwen members, through OpenRouter (docs/specs/13)."""
+    return DeepSeekClient(api_key, OPENROUTER_URL, post=post, model_prefix=OPENROUTER)
+
+
+class AnthropicClient:
+    """Claude through Anthropic's SDK, one message per call (docs/specs/13).
+
+    Claude may only be the council's chair, which answers in one turn, so tools
+    are refused. The SDK's own retries are off: `CachedLLM.complete_checked`
+    retries. Opus 5.5 takes no temperature and always thinks; `effort` sets how
+    much. With the refusal fallback another Claude model answers when the one
+    asked declines on safety grounds; `served_model` then says which one did.
+    """
+
+    def __init__(self, api_key: str, create: Callable[..., Any] | None = None) -> None:
+        if create is None:
+            import anthropic  # only a council run needs it
+
+            sdk = anthropic.Anthropic(api_key=api_key, max_retries=0, timeout=TIMEOUT)
+            create = sdk.beta.messages.create
+        self._create = create
+
+    def complete(self, request: LLMRequest) -> LLMResponse:
+        import anthropic
+
+        if request.tools or request.tool_choice is not None:
+            raise LLMError(f"{request.model} is only asked without tools", retryable=False)
+        system = "\n\n".join(m.content for m in request.messages if m.role == "system")
+        params: dict[str, Any] = {
+            "model": request.model,
+            "max_tokens": CLAUDE_MAX_TOKENS,
+            "messages": [
+                {"role": m.role, "content": m.content}
+                for m in request.messages
+                if m.role != "system"
+            ],
+            "betas": [CLAUDE_FALLBACK_BETA],
+            "fallbacks": "default",
+        }
+        if system:
+            params["system"] = system
+        if request.effort is not None:
+            params["output_config"] = {"effort": request.effort}
+        try:
+            message = self._create(**params)
+        except anthropic.APIConnectionError as exc:  # timeouts too
+            raise LLMError(f"{type(exc).__name__}: {exc}", retryable=True) from exc
+        except anthropic.APIStatusError as exc:
+            status = exc.status_code
+            raise LLMError(
+                f"HTTP {status}: {str(exc)[:200]}",
+                retryable=status in (408, 409, 429) or status >= 500,
+            ) from exc
+        if message.stop_reason == "refusal":  # the fallback declined too
+            category = getattr(message.stop_details, "category", None)
+            raise LLMError(f"{request.model} declined to answer ({category})", retryable=False)
+        return LLMResponse(
+            text="".join(block.text for block in message.content if block.type == "text"),
+            input_tokens=message.usage.input_tokens,
+            output_tokens=message.usage.output_tokens,
+            finish_reason={"end_turn": "stop", "max_tokens": "length"}.get(
+                message.stop_reason, message.stop_reason
+            ),
+            served_model=message.model if message.model != request.model else None,
+        )
+
+
+def key_for(model: str) -> str:
+    """The environment variable holding the key that calls to `model` need."""
+    if model.startswith(OPENROUTER):
+        return OPENROUTER_KEY
+    if model.startswith("claude-"):
+        return ANTHROPIC_KEY
+    if model.startswith("deepseek-"):
+        return ENV_KEY
+    raise ValueError(f"no provider for model {model!r}")
+
+
+class RoutedClient:
+    """Sends each request to its model's provider (docs/specs/13), by `key_for`.
+
+    `clients` maps a key's variable name to the client using that key; a model
+    whose provider has none fails without retries.
+    """
+
+    def __init__(self, clients: Mapping[str, Completer]) -> None:
+        self._clients = dict(clients)
+
+    def complete(self, request: LLMRequest) -> LLMResponse:
+        try:
+            variable = key_for(request.model)
+        except ValueError as exc:
+            raise LLMError(str(exc), retryable=False) from exc
+        client = self._clients.get(variable)
+        if client is None:
+            raise LLMError(f"{variable} is not set", retryable=False)
+        return client.complete(request)
+
+
+def routed_client(environ: Mapping[str, str]) -> RoutedClient:
+    """A client for every provider whose key `environ` holds."""
+    makers: dict[str, Callable[[str], Completer]] = {
+        ENV_KEY: DeepSeekClient,
+        OPENROUTER_KEY: openrouter_client,
+        ANTHROPIC_KEY: AnthropicClient,
+    }
+    return RoutedClient(
+        {var: make(key) for var, make in makers.items() if (key := environ.get(var, "").strip())}
+    )
 
 
 class CachedLLM:

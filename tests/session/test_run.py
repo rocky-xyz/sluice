@@ -25,7 +25,7 @@ def test_a_small_terminal_gets_a_line_per_event(stocked, tmp_path):  # noqa: F81
     text = console.export_text()
     assert "Gather data started" in text and "Research manager done" in text
     assert all(step.status == "done" for step in b.steps)
-    assert b.tally.snapshot()[0]["fast-model"].new_calls == 3
+    assert b.tally.snapshot()[0]["deepseek-fast"].new_calls == 3
 
 
 def test_a_finished_run_is_shown_from_its_checkpoint(stocked, tmp_path):  # noqa: F811

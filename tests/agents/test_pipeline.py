@@ -54,12 +54,12 @@ CONFIG = PipelineConfig(
     temperature=0.0,
     retries=2,
     models={
-        "market_analyst": "fast-model",
-        "news_analyst": "fast-model",
-        "fundamentals_analyst": "fast-model",
-        "bull": "fast-model",
-        "bear": "fast-model",
-        "research_manager": "deep-model",
+        "market_analyst": "deepseek-fast",
+        "news_analyst": "deepseek-fast",
+        "fundamentals_analyst": "deepseek-fast",
+        "bull": "deepseek-fast",
+        "bear": "deepseek-fast",
+        "research_manager": "deepseek-deep",
     },
     prices=PricesConfig(lookback_days=250, benchmark="SPY"),
     news=NEWS,
@@ -438,10 +438,10 @@ def test_a_run_ends_with_a_rating_and_its_evidence(stocked, tmp_path):
     assert decision.notes == []
     assert set(state["reports"]) == {"market", "news", "fundamentals"}
     assert sorted((c.role, c.model, c.cached) for c in state["usage"]) == [
-        ("fundamentals_analyst", "fast-model", False),
-        ("market_analyst", "fast-model", False),
-        ("news_analyst", "fast-model", False),
-        ("research_manager", "deep-model", False),
+        ("fundamentals_analyst", "deepseek-fast", False),
+        ("market_analyst", "deepseek-fast", False),
+        ("news_analyst", "deepseek-fast", False),
+        ("research_manager", "deepseek-deep", False),
     ]
 
 
@@ -1152,3 +1152,12 @@ def test_an_adhoc_run_only_brings_in_what_its_analysts_need(store, tmp_path):
     state = go(graph, mode="adhoc")
     assert state["meta"].status == "ok"
     assert state["inputs"].gaps == []
+
+
+# Only DeepSeek in a pipeline config: it can be backtested (docs/specs/13).
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-5", "openrouter:qwen/qwen4-max", "gpt-5"])
+def test_a_pipeline_config_with_another_model_is_refused(model):
+    with pytest.raises(ValueError, match="only name DeepSeek models"):
+        configured(models={**CONFIG.models, "bull": model})

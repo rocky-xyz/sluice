@@ -110,6 +110,18 @@ class PipelineConfig(BaseModel):
             _no_repeats(keys, "analysts")
         return keys
 
+    @field_validator("models")
+    @classmethod
+    def _deepseek_only(cls, models: dict[str, str]) -> dict[str, str]:
+        # A pipeline config may be backtested; other models learnt from after DeepSeek's
+        # training cutoff, so they would leak the future into the validation period (spec 13).
+        if others := sorted({m for m in models.values() if not m.startswith("deepseek-")}):
+            raise ValueError(
+                f"[models] may only name DeepSeek models, since a pipeline config can be "
+                f"backtested; not {', '.join(others)}"
+            )
+        return models
+
     @model_validator(mode="after")
     def _choices_fit_together(self) -> Self:
         chosen = self.selected_analysts

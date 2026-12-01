@@ -7,17 +7,27 @@ from pydantic import BaseModel
 from sluice.agents.cache import CallCache
 from sluice.agents.events import LLMCalled
 from sluice.agents.llm import (
+    ANTHROPIC_KEY,
+    CLAUDE_FALLBACK_BETA,
+    CLAUDE_MAX_TOKENS,
+    ENV_KEY,
+    OPENROUTER_KEY,
     RETRIES,
     RETRY_WAITS,
+    AnthropicClient,
     CachedLLM,
     DeepSeekClient,
     LLMError,
     LLMRequest,
     LLMResponse,
     Message,
+    RoutedClient,
     ToolCall,
     ToolSpec,
     cache_key,
+    key_for,
+    openrouter_client,
+    routed_client,
 )
 
 
@@ -406,3 +416,170 @@ def test_tool_calls_survive_the_cache(cache):
     assert second.cached and client.calls == 1
     assert second.tool_calls == first.tool_calls == (CALL,)
     assert second.finish_reason == "tool_calls"
+
+
+# --- the council's providers (docs/specs/13) ---
+
+
+def test_a_request_without_effort_keeps_the_key_it_had_before_effort_existed():
+    # The key of this request as computed before the field was added (commit cd3a386).
+    expected = "96dda8f85567aeef54498b813cb7c270ef91decf647de75346f6ca83fd018daa"
+    assert cache_key(request()) == expected
+    assert cache_key(request(effort="high")) != expected
+
+
+def test_deepseek_refuses_an_effort_it_cannot_honour():
+    with pytest.raises(LLMError) as raised:
+        DeepSeekClient("sk", post=FakeHTTP()).complete(request(effort="high"))
+    assert raised.value.retryable is False
+
+
+def test_openrouter_gets_its_own_name_for_the_model_and_its_thinking_is_read():
+    http = FakeHTTP((200, completion("{}", reasoning="weighing")))
+    answer = openrouter_client("or-key", post=http).complete(
+        request(model="openrouter:qwen/qwen4-max", json_mode=True)
+    )
+    url, sent = http.calls[0]
+    assert url == "https://openrouter.ai/api/v1/chat/completions"
+    assert sent["headers"] == {"Authorization": "Bearer or-key"}
+    assert sent["json"]["model"] == "qwen/qwen4-max"
+    assert sent["json"]["response_format"] == {"type": "json_object"}
+    assert (answer.text, answer.reasoning) == ("{}", "weighing")
+
+
+class FakeMessages:
+    """Stands in for the SDK's messages.create: records the call, answers or raises."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = []
+
+    def __call__(self, **params):
+        self.calls.append(params)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def claude_answer(
+    *texts: str, model: str = "claude-opus-5-5", stop: str = "end_turn", category=None
+):
+    from types import SimpleNamespace as NS
+
+    blocks = [NS(type="thinking", thinking="")] + [NS(type="text", text=t) for t in texts]
+    return NS(
+        content=blocks,
+        model=model,
+        stop_reason=stop,
+        stop_details=NS(category=category) if stop == "refusal" else None,
+        usage=NS(input_tokens=6000, output_tokens=4000),
+    )
+
+
+def chair_request(**overrides) -> LLMRequest:
+    fields = {
+        "model": "claude-opus-5-5",
+        "messages": (
+            Message(role="system", content="You chair."),
+            Message(role="user", content="Members said..."),
+        ),
+        "effort": "high",
+        "json_mode": True,
+    }
+    return LLMRequest(**(fields | overrides))
+
+
+def test_claude_gets_the_system_prompt_apart_the_effort_and_no_temperature():
+    create = FakeMessages(claude_answer('{"rating": ', '"hold"}'))
+    answer = AnthropicClient("ak", create=create).complete(chair_request())
+
+    assert create.calls == [
+        {
+            "model": "claude-opus-5-5",
+            "max_tokens": CLAUDE_MAX_TOKENS,
+            "system": "You chair.",
+            "messages": [{"role": "user", "content": "Members said..."}],
+            "output_config": {"effort": "high"},
+            "betas": [CLAUDE_FALLBACK_BETA],
+            "fallbacks": "default",
+        }
+    ]
+    assert answer == LLMResponse(
+        text='{"rating": "hold"}', input_tokens=6000, output_tokens=4000, finish_reason="stop"
+    )
+
+
+def test_an_answer_from_the_fallback_says_which_model_gave_it():
+    create = FakeMessages(claude_answer("{}", model="claude-opus-5"))
+    answer = AnthropicClient("ak", create=create).complete(chair_request())
+    assert answer.served_model == "claude-opus-5"
+
+
+def test_a_refusal_through_the_whole_fallback_chain_is_final():
+    create = FakeMessages(claude_answer(stop="refusal", category="cyber"))
+    with pytest.raises(LLMError, match="declined") as raised:
+        AnthropicClient("ak", create=create).complete(chair_request())
+    assert raised.value.retryable is False
+
+
+def test_claude_is_never_given_tools():
+    tools = (ToolSpec(name="get_indicators", description="d", parameters={}),)
+    with pytest.raises(LLMError):
+        AnthropicClient("ak", create=FakeMessages(None)).complete(chair_request(tools=tools))
+
+
+def anthropic_error(status: int | None):
+    import anthropic
+    import httpx2
+
+    sent = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    if status is None:
+        return anthropic.APIConnectionError(request=sent)
+    return anthropic.APIStatusError(
+        "failed", response=httpx2.Response(status, request=sent), body=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "retryable"),
+    [(None, True), (429, True), (500, True), (529, True), (400, False), (401, False)],
+)
+def test_claude_failures_say_whether_they_may_pass(status, retryable):
+    create = FakeMessages(anthropic_error(status))
+    with pytest.raises(LLMError) as raised:
+        AnthropicClient("ak", create=create).complete(chair_request())
+    assert raised.value.retryable is retryable
+
+
+@pytest.mark.parametrize(
+    ("model", "variable"),
+    [
+        ("deepseek-v4-pro", ENV_KEY),
+        ("openrouter:google/gemini-4-argon", OPENROUTER_KEY),
+        ("claude-opus-5-5", ANTHROPIC_KEY),
+    ],
+)
+def test_the_model_name_says_whose_key_it_needs(model, variable):
+    assert key_for(model) == variable
+
+
+def test_an_unknown_model_has_no_provider():
+    with pytest.raises(ValueError):
+        key_for("gpt-5")
+
+
+def test_the_router_sends_each_model_to_its_provider():
+    deepseek, claude = FakeClient("from deepseek"), FakeClient("from claude")
+    router = RoutedClient({ENV_KEY: deepseek, ANTHROPIC_KEY: claude})
+    assert router.complete(request()).text == "from deepseek"
+    assert router.complete(chair_request()).text == "from claude"
+    with pytest.raises(LLMError, match=f"{OPENROUTER_KEY} is not set") as raised:
+        router.complete(request(model="openrouter:qwen/qwen4-max"))
+    assert raised.value.retryable is False
+    with pytest.raises(LLMError, match="no provider"):
+        router.complete(request(model="gpt-5"))
+
+
+def test_the_router_is_built_from_the_keys_that_are_set():
+    router = routed_client({ENV_KEY: "sk", OPENROUTER_KEY: "  ", ANTHROPIC_KEY: "ak"})
+    assert set(router._clients) == {ENV_KEY, ANTHROPIC_KEY}

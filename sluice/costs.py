@@ -9,7 +9,8 @@ DeepSeek charges by the hour in Beijing: list price on weekdays 9:00-12:00 and
 14:00-18:00, half price otherwise. China's public holidays are off-peak too
 but cannot be known offline, so they count as weekdays here and are
 overestimated. Input tokens are all priced as missing DeepSeek's own prompt
-cache, whose hits are cheaper; that also overestimates a little.
+cache, whose hits are cheaper; that also overestimates a little. Claude and
+the models reached through OpenRouter cost the same at any hour.
 """
 
 import threading
@@ -23,7 +24,15 @@ BEIJING = ZoneInfo("Asia/Shanghai")
 # Dollars per million tokens (input, output) at peak hours, from DeepSeek's price list on
 # 2026-10-14 (moved here from sluice.agents.batch).
 PEAK_PRICES = {"deepseek-flash": (0.3, 1.2), "deepseek-v4-pro": (1.32, 3.96)}
-OFF_PEAK = 0.5  # share of the list price outside peak hours
+OFF_PEAK = 0.5  # share of the list price outside peak hours; DeepSeek only
+# Dollars per million tokens (input, output) whatever the hour: the council's Claude chair and
+# its members through OpenRouter (docs/specs/13), as listed by Anthropic and OpenRouter on
+# 2026-12-02.
+FLAT_PRICES = {
+    "claude-opus-5-5": (4.0, 20.0),
+    "openrouter:google/gemini-4-argon": (4.0, 20.0),
+    "openrouter:qwen/qwen4-max": (1.425, 4.275),
+}
 PEAK_HOURS = ((time(9), time(12)), (time(14), time(18)))  # Beijing, Monday to Friday
 # Jev bills input tokens only: 132.6M of them cost $5.57 in the full scoring (ADR 018).
 JEV_PER_MILLION = 5.57 / 132.6
@@ -116,15 +125,21 @@ class Spend:
 
 
 def spend(tally: Tally, start: datetime, end: datetime) -> Spend:
-    """Dollars for the calls made between `start` and `end`, DeepSeek by the hour, Jev flat."""
+    """Dollars for the calls made between `start` and `end`, DeepSeek by the hour, the rest flat."""
     llm, jev = tally.snapshot()
-    peak = sum(
-        (u.new_in * PEAK_PRICES[m][0] + u.new_out * PEAK_PRICES[m][1]) / 1_000_000
-        for m, u in llm.items()
-        if m in PEAK_PRICES
+
+    def dollars(prices: dict[str, tuple[float, float]]) -> float:
+        return sum(
+            (u.new_in * prices[m][0] + u.new_out * prices[m][1]) / 1_000_000
+            for m, u in llm.items()
+            if m in prices
+        )
+
+    peak = dollars(PEAK_PRICES)
+    flat = jev.new_in * JEV_PER_MILLION / 1_000_000 + dollars(FLAT_PRICES)
+    unpriced = tuple(
+        m for m, u in llm.items() if m not in PEAK_PRICES and m not in FLAT_PRICES and u.new_calls
     )
-    flat = jev.new_in * JEV_PER_MILLION / 1_000_000
-    unpriced = tuple(m for m, u in llm.items() if m not in PEAK_PRICES and u.new_calls)
     share = peak_share(start, end)
     low = peak * (1 if share == 1 else OFF_PEAK) + flat
     high = peak * (OFF_PEAK if share == 0 else 1) + flat
