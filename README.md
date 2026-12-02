@@ -45,6 +45,9 @@ Not shown in the diagram:
   questions.
 - **Two evolution layers.** Sizing parameters pass one gate; pipeline rules and
   prompts pass a cheap screen, then a full evaluation.
+- **Multi-model council (decisions made now only).** Several makers' models
+  each weigh three scenarios on the analysts' reports, code pools them, and a
+  Claude chair gives the rating. It is never backtested; see Usage.
 - **Patterns (side study).** Candlestick rules on ten years of S&P 500 bars,
   tested against a baseline; a `get_patterns` tool is built but not offered to
   the analysts.
@@ -96,7 +99,7 @@ below assume it is active.
 ## Usage
 
 ```bash
-sluice                                   # in a terminal: a ticker, analysed now with the champion config
+sluice                                   # in a terminal: a ticker, analysed now by the multi-model council (or the champion config)
 sluice --dev                             # the same, plus backtesting a past close and picking or building a config
 sluice --version
 sluice news collect                      # fetch recent Yahoo Finance news for the universe
@@ -163,6 +166,28 @@ cached answers free. A terminal smaller than 80x24 gets one line per event
 instead. Afterwards it prints the inputs, the analysts' reports, the debate and
 the decision, and saves the full run state as JSON under `data/local/sessions/`.
 Outside a terminal, `sluice` only prints the help.
+
+**Multi-model council.** When `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` and
+`ANTHROPIC_API_KEY` are all set, `sluice` asks whether to use the council
+(`configs/council/CURRENT`) instead, with an estimate of its cost (the mean of
+its archived runs, else assumed tokens). The council's prefetch and analysts are
+those of the pipeline version it names. Then Gemini and Qwen (through
+OpenRouter) and DeepSeek each give, on their own and without seeing the others,
+the probability that the stock's excess return over SPY from the next open to
+ten trading days later lands above, inside or below a band of ±0.43 × a robust
+scale of its own trailing ten-day excess returns, with the drivers behind each
+and what would show it is not happening. Code pools them (per-scenario median,
+renormalised) and measures how far apart they are (mean pairwise total-variation
+distance). A Claude chair that sees the members only as Member A, B and C gives
+the usual rating with what they agree on, where they differ and what to watch.
+There is no bull/bear debate. Other makers' models were trained after the
+validation period began, so the council is offered only for a decision made now:
+never in `sluice batch` or a `--dev` backtest, and not for SPY or a stock with
+less than about a year of prices. The report is marked as not backtested; each
+successful run also adds one line to `data/local/council/archive.jsonl` for
+scoring the probabilities once the ten days are over. A run costs about $0.12
+to $0.16 (December 2026). Without the keys, `sluice` runs the champion and says
+which key is missing.
 
 The pipeline itself: code fetches what was known at the
 decision time; a market analyst, a news analyst and a fundamentals analyst each
@@ -240,6 +265,8 @@ uv run pytest -q   # tests marked `integration` are skipped by default
 - [x] Candlestick pattern study (cuorou, harami, falling wedge) on the S&P 500:
   no pattern beat the baseline reliably; the tool is not wired in
 - [x] The one evaluation on the sealed test period (see Results)
+- [x] Multi-model council for decisions made now: three makers' models weigh
+  three scenarios, a Claude chair rates; archived for scoring, not backtested
 
 ## Results
 
