@@ -290,6 +290,16 @@ def prefetch_fundamentals(
     gaps = []
     if len(seen) < config.quarters:
         gaps.append(gap(f"only {len(seen)} of {config.quarters} quarters are published"))
+    gapped = fundamentals.after_gaps(seen)
+    for quarter in reversed(seen[-config.quarters :]):  # newest first, as the figures are named
+        if quarter.end in gapped:
+            gaps.append(
+                gap(
+                    f"the quarter ending {quarter.end} follows missing quarters (the one before "
+                    f"ends {gapped[quarter.end]}) and may cover more than one quarter: "
+                    "no year-on-year figures for it"
+                )
+            )
     currencies = {quarter.currency for quarter in seen[-4:]}
     if currencies != {fundamentals.PRICE_CURRENCY}:
         gaps.append(gap(f"no valuation: statements are in {', '.join(sorted(currencies))}"))

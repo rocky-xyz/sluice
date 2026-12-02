@@ -1,10 +1,14 @@
 from collections.abc import Sequence
 from datetime import date, timedelta
+from itertools import pairwise
 
 from sluice.fundamentals.store import Quarter
 
 PRICE_CURRENCY = "USD"  # prices are in dollars; statements in another currency cannot be valued
 YEAR_TOLERANCE = timedelta(days=20)  # fiscal quarters do not end on the same date every year
+# Longer than any one quarter (89-92 days; up to 98 in a 52/53-week year), shorter than two:
+# a stored quarter this long after the one before follows missing quarters (docs/specs/16).
+MAX_QUARTER_GAP = timedelta(days=120)
 
 # Per quarter, in the order shown. "amount" is in the statement's currency.
 QUARTER_FIGURES = (
@@ -49,6 +53,17 @@ def year_before(quarters: Sequence[Quarter], quarter: Quarter) -> Quarter | None
     target = quarter.end - timedelta(days=365)
     near = [q for q in quarters if abs(q.end - target) <= YEAR_TOLERANCE]
     return min(near, key=lambda q: abs(q.end - target)) if near else None
+
+
+def after_gaps(quarters: Sequence[Quarter]) -> dict[date, date]:
+    """End of each quarter that follows missing quarters -> end of the stored one before it.
+
+    Such a quarter may add up more than one quarter: a newly listed company's
+    first report can give the year to date, which the vendor files as a quarter.
+    The earliest stored quarter has none before it and does not count.
+    """
+    ends = sorted(q.end for q in quarters)
+    return {end: before for before, end in pairwise(ends) if end - before > MAX_QUARTER_GAP}
 
 
 def _ratio(top: float | None, bottom: float | None) -> float | None:
@@ -125,12 +140,19 @@ def compute(
     """Every figure that can be computed, with the quarter it belongs to.
 
     `seen` must already be cut to what is visible: nothing here looks at dates
-    except to find the same quarter a year earlier among them.
+    except to find the same quarter a year earlier among them, and the quarters
+    that follow missing ones. Those are never compared with a year before, nor a
+    year later with them, nor summed into the last four quarters' valuation.
     """
+    gapped = after_gaps(seen)
     figures: dict[str, tuple[float, Quarter]] = {}
     for i, quarter in enumerate(reversed(seen[-quarters:])):
-        for name, value in quarter_figures(quarter, year_before(seen, quarter)).items():
+        earlier = year_before(seen, quarter)
+        if quarter.end in gapped or (earlier is not None and earlier.end in gapped):
+            earlier = None
+        for name, value in quarter_figures(quarter, earlier).items():
             figures[f"{name}_q{i}"] = (value, quarter)
-    for name, value in valuation(seen[-4:], close).items():
-        figures[name] = (value, seen[-1])
+    if not any(q.end in gapped for q in seen[-4:]):
+        for name, value in valuation(seen[-4:], close).items():
+            figures[name] = (value, seen[-1])
     return figures

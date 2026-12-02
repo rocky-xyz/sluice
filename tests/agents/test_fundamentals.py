@@ -231,3 +231,64 @@ def test_gaps_are_recorded(tmp_path, prices):
     shown, gaps = prefetch_fundamentals(store, prices, "NEWCO", CLOSE, CONFIG)
     assert len(shown) == 10
     assert gaps[0].reason == "only 2 of 4 quarters are published"
+
+
+# --- quarters that follow missing ones (docs/specs/16, task 17.1) ---
+
+YEAR_ON_YEAR = {name for name, _ in fundamentals.QUARTER_FIGURES if name.endswith("_yoy")}
+LEVELS = {name for name, _ in fundamentals.QUARTER_FIGURES} - YEAR_ON_YEAR
+
+
+def listed_late() -> list[Quarter]:
+    """Like ANT: two quarters missing before 2025-09-30, which may add up nine months."""
+    revenue = {
+        date(2024, 9, 30): 900.0, date(2024, 12, 31): 1000.0, date(2025, 9, 30): 9000.0,
+        date(2025, 12, 31): 3000.0, date(2026, 3, 31): 3200.0, date(2026, 6, 30): 3400.0,
+        date(2026, 9, 30): 3600.0,
+    }  # fmt: skip
+    return [quarter(end, value) for end, value in revenue.items()]
+
+
+def test_a_quarter_long_after_the_one_before_follows_missing_quarters():
+    assert fundamentals.after_gaps(listed_late()) == {date(2025, 9, 30): date(2024, 12, 31)}
+    assert fundamentals.after_gaps(eight_quarters()) == {}
+
+
+def test_a_long_fiscal_quarter_is_not_a_gap():
+    # 98 days: a 14-week quarter of a 52/53-week year
+    assert fundamentals.after_gaps([quarter(date(2025, 1, 3)), quarter(date(2025, 4, 11))]) == {}
+
+
+def test_the_quarter_after_a_gap_keeps_its_levels_but_no_year_on_year():
+    seen = listed_late()[:6]  # up to 2026-06-30: the 2025-09-30 quarter is the oldest shown
+    figures = compute(seen, 124.0, quarters=4)
+    assert figures["revenue_q3"][0] == 9000.0
+    assert {f"{name}_q3" for name in LEVELS} <= set(figures)
+    assert not {f"{name}_q3" for name in YEAR_ON_YEAR} & set(figures)  # 2024-09-30 is there
+
+
+def test_a_quarter_after_a_gap_is_no_base_a_year_later():
+    figures = compute(listed_late(), 124.0, quarters=4)
+    assert figures["revenue_q0"][1].end == date(2026, 9, 30)
+    assert "revenue_yoy_q0" not in figures  # its year before is the 2025-09-30 quarter
+    assert figures["revenue_yoy_q3"][0] == pytest.approx(3000 / 1000 - 1)  # 2025-12-31
+
+
+def test_no_valuation_while_the_last_four_hold_a_quarter_after_a_gap():
+    seen = listed_late()
+    assert "ps_ttm" not in compute(seen[:6], 124.0, quarters=4)  # 273 days: in a row before
+    assert "ps_ttm" in compute(seen, 124.0, quarters=4)  # four true quarters again
+
+
+def test_a_quarter_after_a_gap_is_said(tmp_path, prices):
+    store = FundamentalsStore(tmp_path / "gapped")
+    missing = {date(2025, 3, 31), date(2025, 6, 30)}
+    stock(store, "ANT", ends=[end for end in ENDS if end not in missing])
+    shown, gaps = prefetch_fundamentals(store, prices, "ANT", CLOSE, CONFIG)
+
+    names = {item.name for item in shown}
+    assert "revenue_q3" in names and "revenue_yoy_q3" not in names and "pe_ttm" not in names
+    assert gaps[0].reason == (
+        "the quarter ending 2025-09-30 follows missing quarters (the one before ends 2024-12-31)"
+        " and may cover more than one quarter: no year-on-year figures for it"
+    )
