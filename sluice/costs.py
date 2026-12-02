@@ -13,9 +13,12 @@ cache, whose hits are cheaper; that also overestimates a little. Claude and
 the models reached through OpenRouter cost the same at any hour.
 """
 
+import json
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sluice.agents.events import Event, JevCalled, LLMCalled
@@ -144,3 +147,79 @@ def spend(tally: Tally, start: datetime, end: datetime) -> Spend:
     low = peak * (1 if share == 1 else OFF_PEAK) + flat
     high = peak * (OFF_PEAK if share == 0 else 1) + flat
     return Spend(low, high, share, unpriced)
+
+
+# --- a council run's cost before and after (docs/specs/13, task 14.7) ---
+
+# Assumed tokens (input, output) of one call, until trial runs say otherwise (spec 13).
+MEMBER_TOKENS = (8_000, 4_000)
+CHAIR_TOKENS = (10_000, 6_000)
+ANALYST_ROLES = ("market_analyst", "news_analyst", "fundamentals_analyst")
+
+
+def list_price(model: str) -> tuple[float, float] | None:
+    """Dollars per million tokens (input, output): DeepSeek at peak, the rest flat; None if unknown."""
+    return PEAK_PRICES.get(model) or FLAT_PRICES.get(model)
+
+
+def at_list_price(calls: Iterable[tuple[str, int, int]]) -> tuple[float, tuple[str, ...]]:
+    """Dollars for (model, input tokens, output tokens) at list price, and the unpriced models.
+
+    DeepSeek is priced at peak: an upper bound, the hour of a call not being known afterwards.
+    """
+    total, unpriced = 0.0, set()
+    for model, tokens_in, tokens_out in calls:
+        if (price := list_price(model)) is None:
+            unpriced.add(model)
+            continue
+        total += (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
+    return total, tuple(sorted(unpriced))
+
+
+@dataclass(frozen=True)
+class Estimate:
+    dollars: float
+    analysts_included: bool  # False: no saved run of the pipeline to average
+    unpriced: tuple[str, ...] = ()
+
+    def describe(self) -> str:
+        text = f"about ${self.dollars:.2f} at peak prices"
+        if not self.analysts_included:
+            text += ", analysts not included"
+        if self.unpriced:
+            text += f"; no price for {', '.join(self.unpriced)}"
+        return text
+
+
+def analyst_calls(pipeline_version: str, sessions: Path) -> list[list[tuple[str, int, int]]]:
+    """The analysts' calls of each saved run of `pipeline_version`, one list per run."""
+    runs = []
+    for path in sorted(sessions.glob("*.json")):
+        try:
+            saved = json.loads(path.read_text())
+            if saved["meta"]["config_version"] != pipeline_version:
+                continue
+            calls = [
+                (call["model"], call["input_tokens"], call["output_tokens"])
+                for call in saved["usage"]
+                if call["role"] in ANALYST_ROLES
+            ]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if calls:
+            runs.append(calls)
+    return runs
+
+
+def council_estimate(members: Iterable[str], chair: str, analyst_runs: list) -> Estimate:
+    """What a council run should cost: members and chair by assumption, analysts by history.
+
+    `analyst_runs` is `analyst_calls` of the council's pipeline: their mean cost is used.
+    """
+    calls = [(model, *MEMBER_TOKENS) for model in members] + [(chair, *CHAIR_TOKENS)]
+    dollars, unpriced = at_list_price(calls)
+    spent = [at_list_price(run) for run in analyst_runs]
+    if spent:
+        dollars += sum(d for d, _ in spent) / len(spent)
+        unpriced = tuple(sorted({*unpriced, *(m for _, u in spent for m in u)}))
+    return Estimate(dollars, bool(spent), unpriced)

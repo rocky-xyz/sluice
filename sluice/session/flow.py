@@ -1,8 +1,10 @@
 """The welcome page and the questions of a terminal session (docs/specs/12, task 13.5).
 
-`sluice` is for users: a ticker, decided now, with the pipeline champion.
+`sluice` is for users: a ticker, decided now, with the multi-model council
+when its keys are set (docs/specs/13), else with the pipeline champion.
 `sluice --dev` is for comparing methods: it also asks whether to decide now or
-at a past close, and which config, or builds a new one.
+at a past close, and which config, or builds a new one; a council is offered
+only for a decision made now.
 
 What can be checked without a terminal (a ticker, a backtest day, a config's
 one-line summary, the remembered answers) is a plain function here; `ask`
@@ -10,7 +12,9 @@ only puts the questions.
 """
 
 import json
+import os
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -23,13 +27,25 @@ from rich.text import Text
 
 from sluice import __version__
 from sluice.agents import configure as cfg
-from sluice.agents.config import CONFIG_ROOT, PipelineConfig, load_config
+from sluice.agents.config import (
+    CONFIG_ROOT,
+    CouncilConfig,
+    PipelineConfig,
+    current_council,
+    load_config,
+    load_council,
+)
+from sluice.costs import Estimate, analyst_calls, council_estimate
 from sluice.evolution.pipelines import champion
 from sluice.market_calendar import close_of, last_closed_session
+from sluice.news.labels import BENCHMARK
+from sluice.session.panel import model_name
+from sluice.session.report import SESSIONS
 from sluice.universe import UNIVERSE, canonical
 
 LAST = Path("data/local/session-last.json")
 NEW = "__new__"  # the "New..." entry of the config list
+COUNCIL = "council:"  # a council's entry in the --dev config list: "council:v1"
 TICKER = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
 BANNER = r"""
      _       _
@@ -45,7 +61,8 @@ class Plan:
     ticker: str
     mode: Literal["adhoc", "backtest"]
     day: date | None  # the decision day of a backtest
-    config: str
+    config: str  # the pipeline version; a council's own pipeline when `council` is set
+    council: str | None = None  # the council version, when the council runs
 
 
 def welcome(console: Console) -> None:
@@ -100,6 +117,39 @@ def config_names(root: Path = CONFIG_ROOT) -> list[str]:
     return sorted(names, key=lambda name: (name != "v1", name))
 
 
+def council_names(root: Path = CONFIG_ROOT) -> list[str]:
+    return sorted(path.stem for path in (root / "council").glob("*.toml"))
+
+
+def council_line(council: CouncilConfig) -> str:
+    """One line on who sits on a council, for the list to pick from."""
+    members = " · ".join(council.members)
+    return f"{members} → chair {model_name(council.chair.model)} (pipeline {council.pipeline})"
+
+
+def offer_council(
+    ticker: str, environ: Mapping[str, str], root: Path = CONFIG_ROOT, version: str | None = None
+) -> tuple[CouncilConfig, PipelineConfig] | str:
+    """The council (`version`, by default the current one) and its pipeline, or why not."""
+    if canonical(ticker) == BENCHMARK:
+        return f"{BENCHMARK} is the benchmark its scenarios are measured against"
+    try:
+        council = load_council(version or current_council(root), root)
+    except (OSError, ValueError) as exc:
+        return f"no council config to run ({exc})"
+    pipeline = load_config(council.pipeline, root)
+    if missing := [k for k in council.required_keys(pipeline) if not environ.get(k, "").strip()]:
+        return f"{', '.join(missing)} not set (put them in .env)"
+    if pipeline.news.weighted and (problems := cfg.weighting_problems(pipeline)):
+        return "; ".join(problems)
+    return council, pipeline
+
+
+def estimate(council: CouncilConfig, sessions: Path = SESSIONS) -> Estimate:
+    runs = analyst_calls(council.pipeline, sessions)
+    return council_estimate(council.members.values(), council.chair.model, runs)
+
+
 def load_last(path: Path = LAST, root: Path = CONFIG_ROOT) -> dict[str, Any]:
     """The last session's answers, without any that are no longer valid."""
     try:
@@ -120,6 +170,8 @@ def load_last(path: Path = LAST, root: Path = CONFIG_ROOT) -> dict[str, Any]:
             pass
     if raw.get("config") in cfg.versions(root):
         last["config"] = raw["config"]
+    if raw.get("council") in council_names(root):
+        last["council"] = raw["council"]
     return last
 
 
@@ -133,6 +185,8 @@ def save_last(plan: Plan, dev: bool, path: Path = LAST) -> None:
         data = {}
     if dev:
         data |= asdict(plan) | {"day": plan.day.isoformat() if plan.day else None}
+        if plan.council is None:  # a pipeline picked after a council: forget the council
+            data.pop("council", None)
     else:
         data["ticker"] = plan.ticker
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,6 +200,21 @@ def summary(plan: Plan, config: PipelineConfig) -> Table:
     table.add_row("Decides", when)
     table.add_row("Config", f"{config.version}-{config.digest}")
     table.add_row("", config_line(config))
+    return table
+
+
+def council_summary(
+    plan: Plan, council: CouncilConfig, pipeline: PipelineConfig, cost: Estimate
+) -> Table:
+    table = Table(show_header=False, box=None, padding=(0, 2))
+    table.add_row("Ticker", plan.ticker)
+    table.add_row("Decides", "now (ad hoc)")
+    table.add_row("Council", f"{council.version}-{council.digest}, not backtested")
+    for name, model in council.members.items():
+        table.add_row("", f"member {name}: {model_name(model)}")
+    table.add_row("", f"chair: {model_name(council.chair.model)}, effort {council.chair.effort}")
+    table.add_row("Analysts", f"{pipeline.version}-{pipeline.digest} · {config_line(pipeline)}")
+    table.add_row("Estimate", cost.describe())
     return table
 
 
@@ -172,7 +241,13 @@ def new_config(console: Console, root: Path = CONFIG_ROOT) -> str | None:
     return name
 
 
-def ask(console: Console, now: datetime, dev: bool, root: Path = CONFIG_ROOT) -> Plan | None:
+def ask(
+    console: Console,
+    now: datetime,
+    dev: bool,
+    root: Path = CONFIG_ROOT,
+    environ: Mapping[str, str] = os.environ,
+) -> Plan | None:
     """The questions, until the user confirms a plan; None when they cancel or cannot run."""
     import questionary  # only the interactive session needs it
 
@@ -192,27 +267,59 @@ def ask(console: Console, now: datetime, dev: bool, root: Path = CONFIG_ROOT) ->
             if outside_universe(ticker):
                 console.print(f"{ticker} is outside the study's universe: the rating will say so.")
             if dev:
-                mode, day, config = _developer_questions(asked, console, now, last, root)
+                mode, day, config, council = _developer_questions(
+                    asked, console, now, last, root, ticker, environ
+                )
             else:
-                mode, day, config = "adhoc", None, load_config(champion(root), root)
-                problems = cfg.weighting_problems(config) if config.news.weighted else []
-                for problem in problems:
-                    console.print(f"Cannot run {config.version}: {problem}", markup=False)
-                if problems:
-                    return None
-            plan = Plan(ticker, mode, day, config.version)
-            console.print(Panel(summary(plan, config), title="About to run", border_style="cyan"))
+                mode, day = "adhoc", None
+                council, config = _council_question(asked, console, ticker, environ, root)
+                if council is None:
+                    config = load_config(champion(root), root)
+                    problems = cfg.weighting_problems(config) if config.news.weighted else []
+                    for problem in problems:
+                        console.print(f"Cannot run {config.version}: {problem}", markup=False)
+                    if problems:
+                        return None
+            plan = Plan(ticker, mode, day, config.version, council.version if council else None)
+            shown = (
+                council_summary(plan, council, config, estimate(council))
+                if council
+                else summary(plan, config)
+            )
+            console.print(Panel(shown, title="About to run", border_style="cyan"))
             if asked(questionary.confirm("Run it?", default=True)):
                 return plan
             last = {"ticker": ticker, "mode": mode, "config": config.version} | (
                 {"day": day.isoformat()} if day else {}
             )
+            if council:
+                last["council"] = council.version
     except KeyboardInterrupt:
         return None
 
 
-def _developer_questions(asked, console: Console, now: datetime, last: dict, root: Path):
-    """--dev only: decide now or at a past close, and with which config (or a new one)."""
+def _council_question(asked, console: Console, ticker: str, environ, root: Path):
+    """The user session's council question: (council, its pipeline), or (None, None)."""
+    import questionary
+
+    offer = offer_council(ticker, environ, root)
+    if isinstance(offer, str):
+        console.print(f"Multi-model council off: {offer}. Running the champion.", markup=False)
+        return None, None
+    council, pipeline = offer
+    question = f"Use the multi-model council? ({estimate(council).describe()}, not backtested)"
+    if asked(questionary.confirm(question, default=True)):
+        return council, pipeline
+    return None, None
+
+
+def _developer_questions(
+    asked, console: Console, now: datetime, last: dict, root: Path, ticker: str, environ
+):
+    """--dev only: decide now or at a past close, and with which config (or a new one).
+
+    Returns the mode, the day, the pipeline config and the council (None unless one was picked).
+    """
     import questionary
 
     mode = asked(questionary.select(
@@ -236,10 +343,27 @@ def _developer_questions(asked, console: Console, now: datetime, last: dict, roo
             questionary.Choice(f"{n:<14} {config_line(load_config(n, root))}", value=n)
             for n in names
         ]
+        councils = council_names(root) if mode == "adhoc" else []  # never backtested
+        for version in councils:
+            line = council_line(load_council(version, root))
+            listed.append(
+                questionary.Choice(f"{'council ' + version:<14} {line}", COUNCIL + version)
+            )
         listed.append(questionary.Choice("New...  pick analysts, indicators, depth", NEW))
+        default = last.get("config", "v1")
+        if last.get("council") in councils:
+            default = COUNCIL + last["council"]
         name = asked(questionary.select(
-            "Which pipeline config?", choices=listed, default=last.get("config", "v1"),
+            "Which pipeline config?", choices=listed, default=default,
         ))  # fmt: skip
+        if name.startswith(COUNCIL):
+            version = name.removeprefix(COUNCIL)
+            offer = offer_council(ticker, environ, root, version)
+            if isinstance(offer, str):
+                console.print(f"Cannot run council {version}: {offer}", markup=False)
+                continue
+            council, pipeline = offer
+            return mode, day, pipeline, council
         if name == NEW:
             name = new_config(console, root)
             if name is None:
@@ -249,4 +373,4 @@ def _developer_questions(asked, console: Console, now: datetime, last: dict, roo
         for problem in problems:
             console.print(f"Cannot run {name}: {problem}", markup=False)
         if not problems:
-            return mode, day, config
+            return mode, day, config, None

@@ -110,25 +110,19 @@ def _session(dev: bool) -> None:
 
 def _run_plan(plan, console: Console, key: str) -> None:
     """Run what the questions settled on, with the live panel, then print the report."""
-    import os
     from datetime import UTC, datetime
 
-    from sluice.agents.cache import CallCache
     from sluice.agents.config import load_config
-    from sluice.agents.graph import Deps, build_graph, open_checkpointer
-    from sluice.agents.llm import CachedLLM, DeepSeekClient
+    from sluice.agents.graph import build_graph, open_checkpointer
+    from sluice.agents.llm import DeepSeekClient
     from sluice.agents.prefetch import backtest_decision_time
     from sluice.costs import Tally
-    from sluice.fundamentals import alphavantage
-    from sluice.fundamentals import store as statements_store
-    from sluice.fundamentals.store import FundamentalsStore
-    from sluice.news import yahoo
-    from sluice.news.store import NewsStore
-    from sluice.prices.store import PriceStore
-    from sluice.prices.yahoo import fetch_bars
     from sluice.session import run as session
     from sluice.session.panel import Board
 
+    if plan.council is not None:
+        _run_council(plan, console)
+        return
     config = load_config(plan.config)
     if plan.day is None:
         mode, decision_time = "adhoc", datetime.now(UTC)
@@ -140,49 +134,120 @@ def _run_plan(plan, console: Console, key: str) -> None:
     live = session.fits(console)
     board = Board(title, config, Tally())
     on_event = session.listener(board, console, live)
-    statements = FundamentalsStore()
     checkpointer = open_checkpointer()
     try:
-        with (
-            NewsStore(Path("data/news.db")) as store,
-            PriceStore(fetch=fetch_bars) as prices,
-            CallCache() as cache,
-            _weighting(config, cache, on_event) as weighting,
-        ):
-
-            def collect_news(symbol: str) -> str | None:
-                return yahoo.collect([symbol], store, raw_dir=Path("data/local/raw"))[0].error
-
-            def fetch_statements(symbol: str) -> str | None:
-                vendor_key = os.environ.get("ALPHA_VANTAGE_API_KEY", "").strip()
-                if not vendor_key:
-                    return "ALPHA_VANTAGE_API_KEY is not set"
-                result = statements_store.fetch(
-                    [symbol], alphavantage.Client(vendor_key), statements
-                )
-                return result.stopped or next(iter(result.failed), None)
-
-            llm = CachedLLM(cache, DeepSeekClient(key), on_event=on_event)
-            deps = Deps(
-                store, prices, statements, llm, config, collect_news, fetch_statements,
-                weighting, on_event=on_event,
-            )  # fmt: skip
+        with _session_deps(config, DeepSeekClient(key), on_event) as deps:
             graph = build_graph(deps, checkpointer)
             try:
                 state = session.execute(
                     graph, config, plan.ticker, decision_time, mode, board, console, live
                 )
             except KeyboardInterrupt:
-                again = "Run the same choices again to continue from where it stopped."
-                if mode == "adhoc":
-                    again = "An ad hoc run decides as of now, so it starts afresh; answers "
-                    again += "already received come from the cache without paying again."
-                typer.echo(f"Stopped. {again}", err=True)
-                raise typer.Exit(code=130) from None
+                _stopped(mode)
     finally:
         checkpointer.conn.close()
     if not session.finish(state, board, console):
         raise typer.Exit(code=1)
+
+
+def _run_council(plan, console: Console) -> None:
+    """A multi-model council run (docs/specs/13): decided now, never a backtest."""
+    import os
+    from datetime import UTC, datetime
+
+    from sluice.agents.config import council_run_id, load_config, load_council
+    from sluice.agents.council import CouncilDeps, build_council_graph, run_council
+    from sluice.agents.council_state import COUNCIL_STATE_MODELS
+    from sluice.agents.graph import open_checkpointer
+    from sluice.agents.llm import routed_client
+    from sluice.costs import Tally
+    from sluice.session import run as session
+    from sluice.session.panel import Board, council_steps
+
+    council = load_council(plan.council)
+    pipeline = load_config(council.pipeline)
+    missing = [k for k in council.required_keys(pipeline) if not os.environ.get(k, "").strip()]
+    if missing:
+        typer.echo(f"{', '.join(missing)} not set (put them in .env): nothing run.", err=True)
+        raise typer.Exit(code=2)
+    decision_time = datetime.now(UTC)
+    title = (
+        f"sluice · {plan.ticker} · ad hoc, {decision_time:%Y-%m-%d %H:%M} UTC · "
+        f"council {council.version}-{council.digest}, not backtested"
+    )
+    live = session.fits(console)
+    board = Board(title, pipeline, Tally(), steps=council_steps(council, pipeline))
+    on_event = session.listener(board, console, live)
+    checkpointer = open_checkpointer(models=COUNCIL_STATE_MODELS)
+    try:
+        with _session_deps(pipeline, routed_client(os.environ), on_event) as deps:
+            graph = build_council_graph(CouncilDeps(deps, council), checkpointer)
+            run_id = council_run_id(plan.ticker, decision_time, council)
+            try:
+                state = session.execute_run(
+                    graph,
+                    run_id,
+                    lambda: run_council(graph, council, plan.ticker, decision_time),
+                    board,
+                    console,
+                    live,
+                )
+            except KeyboardInterrupt:
+                _stopped("adhoc")
+    finally:
+        checkpointer.conn.close()
+    if not session.finish_council(state, council, board, console):
+        raise typer.Exit(code=1)
+
+
+@contextmanager
+def _session_deps(config, client, on_event) -> Iterator:
+    """The stores, the cached LLM and the live fetchers a session run needs, as `Deps`."""
+    import os
+
+    from sluice.agents.cache import CallCache
+    from sluice.agents.graph import Deps
+    from sluice.agents.llm import CachedLLM
+    from sluice.fundamentals import alphavantage
+    from sluice.fundamentals import store as statements_store
+    from sluice.fundamentals.store import FundamentalsStore
+    from sluice.news import yahoo
+    from sluice.news.store import NewsStore
+    from sluice.prices.store import PriceStore
+    from sluice.prices.yahoo import fetch_bars
+
+    statements = FundamentalsStore()
+    with (
+        NewsStore(Path("data/news.db")) as store,
+        PriceStore(fetch=fetch_bars) as prices,
+        CallCache() as cache,
+        _weighting(config, cache, on_event) as weighting,
+    ):
+
+        def collect_news(symbol: str) -> str | None:
+            return yahoo.collect([symbol], store, raw_dir=Path("data/local/raw"))[0].error
+
+        def fetch_statements(symbol: str) -> str | None:
+            vendor_key = os.environ.get("ALPHA_VANTAGE_API_KEY", "").strip()
+            if not vendor_key:
+                return "ALPHA_VANTAGE_API_KEY is not set"
+            result = statements_store.fetch([symbol], alphavantage.Client(vendor_key), statements)
+            return result.stopped or next(iter(result.failed), None)
+
+        llm = CachedLLM(cache, client, on_event=on_event)
+        yield Deps(
+            store, prices, statements, llm, config, collect_news, fetch_statements,
+            weighting, on_event=on_event,
+        )  # fmt: skip
+
+
+def _stopped(mode: str) -> None:
+    again = "Run the same choices again to continue from where it stopped."
+    if mode == "adhoc":
+        again = "An ad hoc run decides as of now, so it starts afresh; answers "
+        again += "already received come from the cache without paying again."
+    typer.echo(f"Stopped. {again}", err=True)
+    raise typer.Exit(code=130) from None
 
 
 @app.command("batch", rich_help_panel=RESEARCH)

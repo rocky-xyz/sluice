@@ -20,8 +20,9 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from sluice.agents import council as council_graph
 from sluice.agents import roles
-from sluice.agents.config import PipelineConfig
+from sluice.agents.config import CouncilConfig, PipelineConfig
 from sluice.agents.events import Event, JevCalled, LLMCalled, NodeFinished, NodeStarted
 from sluice.agents.graph import FOLLOWUP
 from sluice.costs import Tally, spend
@@ -36,6 +37,9 @@ LABELS = {
     roles.BEAR: "Bear",
     roles.RESEARCH_MANAGER: "Research manager",
     FOLLOWUP: "Follow-up answers",
+    council_graph.BANDS: "Price bands",
+    council_graph.AGGREGATE: "Pool members",
+    council_graph.CHAIR: "Chair",
 }
 SHORT = {  # for the narrow call list
     "prefetch": "Data",
@@ -46,6 +50,7 @@ SHORT = {  # for the narrow call list
     roles.BEAR: "Bear",
     roles.RESEARCH_MANAGER: "Manager",
     FOLLOWUP: "Follow",
+    council_graph.CHAIR: "Chair",
 }
 CALLS_KEPT = 50
 MIN_SIZE = (80, 24)  # columns, rows: smaller and the session prints lines instead
@@ -90,6 +95,26 @@ def planned_steps(config: PipelineConfig) -> list[Step]:
     return steps
 
 
+def council_steps(council: CouncilConfig, pipeline: PipelineConfig) -> list[Step]:
+    """What a council run goes through, in order (docs/specs/13)."""
+    analysts = [s for s in planned_steps(pipeline) if s.name in roles.ANALYSTS]
+    members = [
+        Step(council_graph.member_node_name(name), f"Member {name} ({model_name(model)})")
+        for name, model in council.members.items()
+    ]
+    return [
+        Step(council_graph.BANDS, LABELS[council_graph.BANDS]),
+        Step("prefetch", LABELS["prefetch"]),
+        *analysts,
+        *members,
+        Step(council_graph.AGGREGATE, LABELS[council_graph.AGGREGATE]),
+        Step(
+            council_graph.CHAIR,
+            f"{LABELS[council_graph.CHAIR]} ({model_name(council.chair.model)})",
+        ),
+    ]
+
+
 def _tokens(n: int) -> str:
     return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
 
@@ -99,8 +124,10 @@ def _clock(seconds: float) -> str:
     return f"{minutes}:{secs:02d}"
 
 
-def _model(name: str) -> str:
-    return {"deepseek-flash": "flash", "deepseek-v4-pro": "pro"}.get(name, name)
+def model_name(name: str) -> str:
+    """A model's short name: pro, gemini-4-argon, opus-5-5."""
+    short = {"deepseek-flash": "flash", "deepseek-v4-pro": "pro"}.get(name, name)
+    return short.split("/")[-1].removeprefix("claude-")
 
 
 def _excerpt(text: str, lines: int) -> str:
@@ -118,10 +145,12 @@ class Board:
         tally: Tally,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = datetime.now,
+        steps: list[Step] | None = None,  # a council's; by default the pipeline's
     ) -> None:
         self.title = title
         self.tally = tally
-        self.steps = planned_steps(config)
+        self.steps = steps if steps is not None else planned_steps(config)
+        self._labels = {step.name: step.label for step in self.steps}
         self.calls: deque[CallLine] = deque(maxlen=CALLS_KEPT)
         self.latest: tuple[str, str] | None = None  # (heading, text)
         self.note: str | None = None  # shown above the footer, e.g. "from the checkpoint"
@@ -175,7 +204,20 @@ class Board:
         return meta is not None and getattr(meta, "status", "ok") == "failed"
 
     def _show(self, name: str, label: str, update: dict) -> None:
-        if decision := update.get("decision"):
+        if chair := update.get("chair"):
+            self.latest = (
+                label,
+                f"{chair.rating}, confidence {chair.confidence:.2f}\n{chair.rationale}",
+            )
+        elif views := update.get("views"):
+            self.latest = (label, next(iter(views.values())).summary)
+        elif pooled := update.get("aggregate"):
+            median = ", ".join(f"{s} {p:.2f}" for s, p in pooled.probabilities.items())
+            self.latest = (
+                label,
+                f"median {median}; dispersion {pooled.dispersion:.2f}, {pooled.level}",
+            )
+        elif decision := update.get("decision"):
             head = f"{decision.rating}, confidence {decision.confidence:.2f}"
             self.latest = (label, f"{head}\n{decision.rationale}")
         elif turns := update.get("debate"):
@@ -212,6 +254,15 @@ class Board:
                         turns.remove(next(t for t in turns if t.side == step.name))
                 elif step.name == roles.RESEARCH_MANAGER:
                     done = state.get("decision") is not None
+                elif step.name in (
+                    council_graph.BANDS,
+                    council_graph.AGGREGATE,
+                    council_graph.CHAIR,
+                ):
+                    done = state.get(step.name) is not None
+                elif step.name.startswith("member_"):
+                    member = step.name.removeprefix("member_")
+                    done = member in (state.get("views") or {})
                 else:
                     done = False
                 if done and step.status == "waiting":
@@ -262,11 +313,12 @@ class Board:
             note = "cached" if call.cached else ""
             if call.tools:
                 note = (note + " " if note else "") + "-> " + ", ".join(call.tools)
-            who = SHORT.get(call.node or "", call.node or "-")
+            node = call.node or "-"
+            who = SHORT.get(node, node.removeprefix("member_"))
             table.add_row(
                 f"{call.at:%H:%M:%S}",
                 who,
-                _model(call.model),
+                model_name(call.model),
                 f"{_tokens(call.input_tokens)}→{_tokens(call.output_tokens)}",
                 Text(note, style="dim"),
             )
@@ -302,17 +354,20 @@ class Board:
 
     # --- a terminal too small for the layout ---
 
+    def _label(self, name: str) -> str:
+        return LABELS.get(name) or self._labels.get(name, name)
+
     def line(self, event: Event) -> str | None:
         """One line for an event, or None for one not worth a line."""
         if isinstance(event, NodeStarted) and event.name not in HIDDEN:
-            return f"{self._wall():%H:%M:%S} {LABELS.get(event.name, event.name)} started"
+            return f"{self._wall():%H:%M:%S} {self._label(event.name)} started"
         if isinstance(event, NodeFinished) and event.name not in HIDDEN:
             outcome = "failed" if event.failed or self._run_failed(event.update) else "done"
-            return f"{self._wall():%H:%M:%S} {LABELS.get(event.name, event.name)} {outcome}"
+            return f"{self._wall():%H:%M:%S} {self._label(event.name)} {outcome}"
         if isinstance(event, LLMCalled):
             cached = ", cached" if event.cached else ""
             return (
-                f"{self._wall():%H:%M:%S}   {_model(event.model)}: {event.input_tokens:,} in, "
+                f"{self._wall():%H:%M:%S}   {model_name(event.model)}: {event.input_tokens:,} in, "
                 f"{event.output_tokens:,} out{cached}"
             )
         if isinstance(event, JevCalled) and not event.cached:
