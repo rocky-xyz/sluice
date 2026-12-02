@@ -39,9 +39,11 @@ class Deps:
     """What the nodes need besides the state.
 
     The two callables are only used by an ad-hoc run, before it pre-fetches:
-    they bring in what the stores lack for a ticker nobody collected, and
-    return the reason when they could not. `weighting` is only used, and then
-    needed, when the config weights news.
+    they bring in what the stores lack for a ticker nobody collected.
+    `collect_news` takes the ticker and the decision time and returns one
+    reason per source it could not collect from (docs/specs/15);
+    `fetch_statements` returns the reason it could not fetch, if any.
+    `weighting` is only used, and then needed, when the config weights news.
     """
 
     store: NewsStore
@@ -49,7 +51,7 @@ class Deps:
     statements: FundamentalsStore
     llm: CachedLLM
     config: PipelineConfig
-    collect_news: Callable[[str], str | None] | None = None
+    collect_news: Callable[[str, datetime], list[str]] | None = None
     fetch_statements: Callable[[str], str | None] | None = None
     weighting: Weighting | None = None
     on_event: events.OnEvent | None = None  # nodes report start and finish (docs/specs/12)
@@ -82,8 +84,9 @@ def prefetch_node(deps: Deps) -> Node:
         meta = state["meta"]
         failures = []
         if meta.mode == "adhoc":  # only for the analysts that run: nothing else would read it
-            if "news" in chosen and deps.collect_news and (error := deps.collect_news(meta.ticker)):
-                failures.append(Gap(kind="news", reason=f"live collection failed: {error}"))
+            if "news" in chosen and deps.collect_news:
+                reasons = deps.collect_news(meta.ticker, meta.decision_time)
+                failures += [Gap(kind="news", reason=reason) for reason in reasons]
             if (
                 "fundamentals" in chosen
                 and deps.fetch_statements

@@ -92,8 +92,10 @@ class Http:
         self.slept.append(seconds)
         self.time += seconds
 
-    def client(self) -> Client:
-        return Client("secret-token", get=self.get, sleep=self.sleep, clock=lambda: self.time)
+    def client(self, **kwargs) -> Client:
+        return Client(
+            "secret-token", get=self.get, sleep=self.sleep, clock=lambda: self.time, **kwargs
+        )
 
 
 @pytest.fixture
@@ -161,6 +163,13 @@ def test_client_gives_up_after_repeated_rate_limits():
     with pytest.raises(FinnhubError, match="HTTP 429"):
         http.client().company_news("NVDA", date(2026, 1, 11))
     assert not http.responses
+
+
+def test_client_can_be_told_to_wait_less():
+    http = Http(Response(429), Response(429))
+    with pytest.raises(FinnhubError, match="HTTP 429"):
+        http.client(waits=(30.0,)).company_news("NVDA", date(2026, 1, 11))
+    assert 30.0 in http.slept and not http.responses
 
 
 @pytest.mark.parametrize(
@@ -304,3 +313,14 @@ def test_collect_reports_a_failing_ticker_and_carries_on(store):
     nvda, ko = collect(["NVDA", "KO"], store, fetch, now=lambda: FETCHED)
     assert nvda.error == "FinnhubError: HTTP 500"
     assert (ko.inserted, ko.error) == (1, None)
+
+
+def test_collect_can_ask_from_an_earlier_day(store):
+    asked = []
+
+    def fetch(ticker: str, day: date) -> list[dict]:
+        asked.append(day.isoformat())
+        return []
+
+    collect(["ANT"], store, fetch, now=lambda: FETCHED, since=date(2026, 10, 10))
+    assert asked == ["2026-10-10", "2026-10-11", "2026-10-12", "2026-10-13"]

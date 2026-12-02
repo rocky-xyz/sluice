@@ -209,6 +209,7 @@ def _run_council(plan, console: Console) -> None:
 def _session_deps(config, client, on_event) -> Iterator:
     """The stores, the cached LLM and the live fetchers a session run needs, as `Deps`."""
     import os
+    from datetime import datetime
 
     from sluice.agents.cache import CallCache
     from sluice.agents.graph import Deps
@@ -216,12 +217,14 @@ def _session_deps(config, client, on_event) -> Iterator:
     from sluice.fundamentals import alphavantage
     from sluice.fundamentals import store as statements_store
     from sluice.fundamentals.store import FundamentalsStore
-    from sluice.news import yahoo
+    from sluice.news import finnhub, live
     from sluice.news.store import NewsStore
     from sluice.prices.store import PriceStore
     from sluice.prices.yahoo import fetch_bars
 
     statements = FundamentalsStore()
+    finnhub_key = os.environ.get("FINNHUB_API_KEY", "").strip()
+    news_client = finnhub.Client(finnhub_key, waits=live.WAITS) if finnhub_key else None
     with (
         NewsStore(Path("data/news.db")) as store,
         PriceStore(fetch=fetch_bars) as prices,
@@ -229,8 +232,9 @@ def _session_deps(config, client, on_event) -> Iterator:
         _weighting(config, cache, on_event) as weighting,
     ):
 
-        def collect_news(symbol: str) -> str | None:
-            return yahoo.collect([symbol], store, raw_dir=Path("data/local/raw"))[0].error
+        def collect_news(symbol: str, decision_time: datetime) -> list[str]:
+            fetch = news_client.company_news if news_client else None
+            return live.collect(symbol, decision_time, config.news.lookback_days, store, fetch)
 
         def fetch_statements(symbol: str) -> str | None:
             vendor_key = os.environ.get("ALPHA_VANTAGE_API_KEY", "").strip()

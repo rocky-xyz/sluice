@@ -68,7 +68,7 @@ def _two_analysts(tmp_path, **extra):
 def _adhoc_with_gaps(tmp_path, **extra):
     graph = pipeline(
         _news(tmp_path / "news.db"), tmp_path, FakeModel(), with_statements=False,
-        collect_news=lambda ticker: "no items returned",
+        collect_news=lambda ticker, when: ["live collection failed: no items returned"],
         fetch_statements=lambda ticker: "rate or daily limit reached",
         **extra,
     )  # fmt: skip

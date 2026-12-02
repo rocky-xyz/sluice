@@ -210,7 +210,9 @@ A run at a past close is a backtest that decides at that trading day's close
 and touches no network except the model. A run decided now is ad hoc: it
 decides now, first collects the ticker's news from Yahoo Finance and, if none
 are stored, its statements from Alpha Vantage (three calls), and uses the last
-finished trading day's prices. Both use the same graph, roles and config. A
+finished trading day's prices. A ticker outside the scheduled collection also
+gets its Finnhub news over the analysts' news window (one request a day, about
+15 seconds; needs `FINNHUB_API_KEY`), and so does any ticker when Yahoo fails. Both use the same graph, roles and config. A
 ticker outside the studied universe is marked as having no backtest evidence. Model calls
 are cached in `data/local/llm_cache.db` and each run is checkpointed, so
 repeating a finished run costs nothing. Models, prompts and limits live in `configs/pipeline/`, one file per

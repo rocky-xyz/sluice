@@ -241,7 +241,7 @@ def test_the_chair_sees_labels_and_never_a_member_or_model_name(stocked, tmp_pat
 
 
 def test_the_chair_notes_coverage_gaps(stocked, tmp_path):
-    graph = council(stocked, tmp_path, Panel(), collect_news=lambda ticker: "no items returned")
+    graph = council(stocked, tmp_path, Panel(), collect_news=lambda ticker, when: ["live collection failed: no items returned"])
     state = go(graph)
     assert "Gap in news: live collection failed: no items returned." in state["chair"].notes
 
@@ -278,7 +278,7 @@ def test_too_short_a_history_stops_before_fetching_or_asking(stocked, tmp_path):
     collected = []
     model = Panel()
     graph = council(
-        stocked, tmp_path, model, days=150, collect_news=lambda ticker: collected.append(ticker)
+        stocked, tmp_path, model, days=150, collect_news=lambda ticker, when: collected.append(ticker) or []
     )
     state = go(graph)
 

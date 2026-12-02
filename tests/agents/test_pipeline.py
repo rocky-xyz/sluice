@@ -968,9 +968,10 @@ def test_without_a_listener_the_nodes_are_not_wrapped(stocked, tmp_path):
 def test_an_adhoc_run_collects_first_and_uses_the_same_graph(store, tmp_path):
     seen = []
 
-    def collect_news(ticker):
+    def collect_news(ticker, decision_time):
         seen.append(("news", ticker))
         store.add([article(1, CLOSE - timedelta(hours=1)), article(2, CLOSE + timedelta(hours=1))])
+        return []
 
     def fetch_statements(ticker):
         seen.append(("statements", ticker))
@@ -993,7 +994,7 @@ def test_an_adhoc_run_collects_first_and_uses_the_same_graph(store, tmp_path):
 
 
 def test_a_backtest_never_collects_or_fetches(stocked, tmp_path):
-    def forbidden(ticker):
+    def forbidden(*args):
         raise AssertionError("a backtest must not reach out")
 
     model = FakeModel(manager=[verdict("N1")])
@@ -1010,7 +1011,7 @@ def test_stored_statements_are_not_fetched_again(stocked, tmp_path):
     fetched = []
     graph = pipeline(
         stocked, tmp_path, FakeModel(),
-        collect_news=lambda ticker: None, fetch_statements=fetched.append,
+        collect_news=lambda ticker, when: [], fetch_statements=fetched.append,
     )  # fmt: skip
     go(graph, mode="adhoc")
     assert fetched == []
@@ -1019,7 +1020,7 @@ def test_stored_statements_are_not_fetched_again(stocked, tmp_path):
 def test_failed_collection_is_a_gap_and_the_run_goes_on_with_what_is_stored(stocked, tmp_path):
     graph = pipeline(
         stocked, tmp_path, FakeModel(), with_statements=False,
-        collect_news=lambda ticker: "no items returned",
+        collect_news=lambda ticker, when: ["live collection failed: no items returned"],
         fetch_statements=lambda ticker: "rate or daily limit reached",
     )  # fmt: skip
     state = go(graph, mode="adhoc")
@@ -1030,6 +1031,21 @@ def test_failed_collection_is_a_gap_and_the_run_goes_on_with_what_is_stored(stoc
         "Gap in news: live collection failed: no items returned.",
         "Gap in fundamentals: fetch failed: rate or daily limit reached.",
         "Gap in fundamentals: no statements stored for this ticker.",
+    ]
+
+
+def test_each_source_that_could_not_be_collected_is_its_own_gap(stocked, tmp_path):
+    asked = []
+
+    def collect_news(ticker, decision_time):
+        asked.append((ticker, decision_time))
+        return ["live collection failed: no items returned", "Finnhub not fetched: no key"]
+
+    state = go(pipeline(stocked, tmp_path, FakeModel(), collect_news=collect_news), mode="adhoc")
+    assert asked == [("NVDA", state["meta"].decision_time)]
+    assert state["decision"].notes[:2] == [
+        "Gap in news: live collection failed: no items returned.",
+        "Gap in news: Finnhub not fetched: no key.",
     ]
 
 
@@ -1141,7 +1157,7 @@ def test_when_every_chosen_analyst_has_nothing_the_run_fails(stocked, tmp_path):
 
 
 def test_an_adhoc_run_only_brings_in_what_its_analysts_need(store, tmp_path):
-    def forbidden(ticker):
+    def forbidden(*args):
         raise AssertionError("nothing reads it in this config")
 
     model = FakeModel(manager=[verdict("P:ret_5d")])

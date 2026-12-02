@@ -59,8 +59,10 @@ class Client:
         get: Callable[..., requests.Response] = requests.get,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        waits: tuple[float, ...] = RATE_LIMIT_WAITS,  # after each HTTP 429, before trying again
     ) -> None:
         self._token = token
+        self._waits = waits
         self._get = get
         self._sleep = sleep
         self._clock = clock
@@ -75,7 +77,7 @@ class Client:
 
     def company_news(self, ticker: str, day: date) -> list[dict]:
         params = {"symbol": ticker, "from": day.isoformat(), "to": day.isoformat()}
-        for wait in (*RATE_LIMIT_WAITS, None):
+        for wait in (*self._waits, None):
             self._throttle()
             response = self._get(
                 URL, params=params, headers={"X-Finnhub-Token": self._token}, timeout=30
@@ -183,22 +185,26 @@ def collect(
     fetch: Fetch,
     raw_dir: Path | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    since: date | None = None,
 ) -> list[TickerResult]:
-    """Fetch, archive and store today's and yesterday's news (UTC) for each ticker.
+    """Fetch, archive and store each ticker's news of every UTC day from `since` to today.
 
-    Yesterday is asked again so that nothing published between two runs around
-    midnight is missed. An empty answer is not an error here: a quiet ticker can
-    have a day without news, and Finnhub reports its failures as HTTP errors.
+    By default `since` is yesterday, asked again so that nothing published
+    between two runs around midnight is missed. An empty answer is not an error
+    here: a quiet ticker can have a day without news, and Finnhub reports its
+    failures as HTTP errors.
     """
     results = []
     for symbol in dict.fromkeys(canonical(t) for t in tickers):
         result = TickerResult(ticker=symbol)
         results.append(result)
         fetched_at = now()
+        today = fetched_at.date()
+        first = today - timedelta(days=1) if since is None else min(since, today)
         try:
             raw_items = [
                 raw
-                for day in (fetched_at.date() - timedelta(days=1), fetched_at.date())
+                for day in (first + timedelta(days=n) for n in range((today - first).days + 1))
                 for raw in fetch(symbol, day)
             ]
         except (FinnhubError, requests.RequestException) as exc:
