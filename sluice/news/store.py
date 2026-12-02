@@ -96,6 +96,13 @@ class NewsStore:
     def close(self) -> None:
         self._conn.close()
 
+    def newest_fetched(self) -> dict[str, datetime]:
+        """Source -> when its most recently collected article in the store was fetched."""
+        rows = self._conn.execute(
+            "SELECT source, MAX(fetched_at) FROM articles GROUP BY source"
+        ).fetchall()
+        return {source: parse_utc(newest) for source, newest in rows}
+
     def __enter__(self) -> Self:
         return self
 

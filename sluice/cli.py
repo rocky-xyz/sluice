@@ -100,7 +100,12 @@ def _session(dev: bool) -> None:
     if not key:
         typer.echo(f"{ENV_KEY} is not set (put it in .env).", err=True)
         raise typer.Exit(code=2)
-    plan = flow.ask(console, datetime.now(UTC), dev)
+    from sluice.news import freshness
+
+    now = datetime.now(UTC)
+    plan = flow.ask(
+        console, now, dev, news=lambda: freshness.check(now), import_news=freshness.import_collected
+    )
     if plan is None:
         typer.echo("Nothing run.")
         raise typer.Exit(code=1)
@@ -909,18 +914,14 @@ def news_import(
     db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = Path("data/news.db"),
 ) -> None:
     """Load archived raw items from every source into the store. Safe to repeat."""
-    from sluice.news import finnhub, yahoo
+    from sluice.news.freshness import describe, import_directory
     from sluice.news.store import NewsStore
 
     console = Console()
     with NewsStore(db) as store:
         for directory in raw_dir or [Path("data/raw"), Path("data/local/raw")]:
-            for module in (yahoo, finnhub):
-                r = module.import_archive(directory, store)
-                console.print(
-                    f"{directory / module.SOURCE}: {r.records} records, {r.inserted} new, "
-                    f"{r.skipped} known, {r.dropped} dropped"
-                )
+            for folder, result in import_directory(directory, store):
+                console.print(describe(folder, result))
         console.print(f"{store.rebuild_clusters()} articles are reprints of an earlier one")
 
 

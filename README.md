@@ -167,6 +167,14 @@ instead. Afterwards it prints the inputs, the analysts' reports, the debate and
 the decision, and saves the full run state as JSON under `data/local/sessions/`.
 Outside a terminal, `sluice` only prints the help.
 
+Before a decision made now, `sluice` checks that the news store is fresh. When
+the collection repository under `data/raw/` holds news the store lacks, it
+offers to import it on the spot (about ten seconds). When the newest collected
+news is more than a day old, it says so with the command to run
+(`git -C data pull && sluice news import`; it never runs git itself) and asks
+"Run anyway?", defaulting to no. Backtests read the news of their day and are
+not checked.
+
 **Multi-model council.** When `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` and
 `ANTHROPIC_API_KEY` are all set, `sluice` asks whether to use the council
 (`configs/council/CURRENT`) instead, with an estimate of its cost (the mean of

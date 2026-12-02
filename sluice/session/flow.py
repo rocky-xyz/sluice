@@ -40,6 +40,7 @@ from sluice.agents.scenarios import InsufficientHistory, compute_bands
 from sluice.costs import Estimate, analyst_calls, council_estimate
 from sluice.evolution.pipelines import champion
 from sluice.market_calendar import close_of, last_closed_session
+from sluice.news.freshness import Freshness
 from sluice.news.labels import BENCHMARK
 from sluice.session.panel import model_name
 from sluice.session.report import SESSIONS
@@ -287,8 +288,14 @@ def ask(
     dev: bool,
     root: Path = CONFIG_ROOT,
     environ: Mapping[str, str] = os.environ,
+    news: Callable[[], Freshness] | None = None,
+    import_news: Callable[[], str] | None = None,
 ) -> Plan | None:
-    """The questions, until the user confirms a plan; None when they cancel or cannot run."""
+    """The questions, until the user confirms a plan; None when they cancel or cannot run.
+
+    `news` says how fresh the news store is; a decision made now checks it before
+    the last question, and `import_news` brings in what was collected but not imported.
+    """
     import questionary  # only the interactive session needs it
 
     def asked(question: questionary.Question) -> Any:
@@ -326,7 +333,18 @@ def ask(
                 if council
                 else summary(plan, config)
             )
+            stale = []
+            if news is not None and checks_news(mode):
+
+                def confirm(question: str, default: bool) -> bool:
+                    return asked(questionary.confirm(question, default=default))
+
+                stale = news_check(console, confirm, news, import_news)
             console.print(Panel(shown, title="About to run", border_style="cyan"))
+            for problem in stale:
+                console.print(Text(problem, style="yellow"))
+            if stale:  # an analysis without today's news: only on purpose
+                return plan if asked(questionary.confirm("Run anyway?", default=False)) else None
             if asked(questionary.confirm("Run it?", default=True)):
                 return plan
             last = {"ticker": ticker, "mode": mode, "config": config.version} | (
@@ -336,6 +354,32 @@ def ask(
                 last["council"] = council.version
     except KeyboardInterrupt:
         return None
+
+
+def checks_news(mode: str) -> bool:
+    """Only a decision made now needs today's news; a backtest reads the news of its day."""
+    return mode == "adhoc"
+
+
+def news_check(
+    console: Console,
+    confirm: Callable[[str, bool], bool],
+    check: Callable[[], Freshness],
+    import_news: Callable[[], str] | None,
+) -> list[str]:
+    """Offer to import what was collected but not imported; what is still stale after that.
+
+    Nothing here runs git: a repository behind its remote is only reported.
+    """
+    state = check()
+    question = "Import the new news now? (about 10 seconds)"
+    if state.unimported and import_news is not None and confirm(question, True):
+        try:
+            console.print(import_news(), markup=False)
+        except Exception as exc:  # noqa: BLE001 - the store is as it was; say so and go on
+            console.print(f"Import failed: {exc}", markup=False)
+        state = check()
+    return state.problems()
 
 
 def _council_question(asked, console: Console, ticker: str, environ, root: Path, now: datetime):
