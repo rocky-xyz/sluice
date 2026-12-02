@@ -583,3 +583,30 @@ def test_the_router_sends_each_model_to_its_provider():
 def test_the_router_is_built_from_the_keys_that_are_set():
     router = routed_client({ENV_KEY: "sk", OPENROUTER_KEY: "  ", ANTHROPIC_KEY: "ak"})
     assert set(router._clients) == {ENV_KEY, ANTHROPIC_KEY}
+
+
+@pytest.mark.parametrize("given", [
+    '```json\n{"rating": "hold"}\n```',
+    '```\n{"rating": "hold"}\n```\n',
+    '  ```json\n{"rating": "hold"}```',
+])  # fmt: skip
+def test_a_fenced_json_answer_is_unwrapped(given):
+    create = FakeMessages(claude_answer(given))
+    answer = AnthropicClient("ak", create=create).complete(chair_request())
+    assert answer.text == '{"rating": "hold"}'
+
+
+@pytest.mark.parametrize("given", [
+    'Here it is:\n```json\n{"rating": "hold"}\n```',  # text outside the fence: left to fail
+    '{"claim": "see ```code```"}',
+])  # fmt: skip
+def test_only_a_fence_around_the_whole_answer_is_taken_off(given):
+    create = FakeMessages(claude_answer(given))
+    assert AnthropicClient("ak", create=create).complete(chair_request()).text == given
+
+
+def test_a_fenced_answer_is_kept_when_json_was_not_asked_for():
+    fenced = '```json\n{"rating": "hold"}\n```'
+    create = FakeMessages(claude_answer(fenced))
+    answer = AnthropicClient("ak", create=create).complete(chair_request(json_mode=False))
+    assert answer.text == fenced

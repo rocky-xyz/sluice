@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, Protocol, TypeVar
@@ -233,6 +234,16 @@ def openrouter_client(
     return DeepSeekClient(api_key, OPENROUTER_URL, post=post, model_prefix=OPENROUTER)
 
 
+# A Markdown code fence around the whole answer, as Claude writes JSON without a JSON mode.
+_FENCED = re.compile(r"\A\s*```(?:json)?[ \t]*\n(.*?)\n?[ \t]*```\s*\Z", re.DOTALL)
+
+
+def unfenced(text: str) -> str:
+    """What a code fence wrapping the whole of `text` holds; any other text as it is."""
+    match = _FENCED.match(text)
+    return match.group(1) if match else text
+
+
 class AnthropicClient:
     """Claude through Anthropic's SDK, one message per call (docs/specs/13).
 
@@ -285,8 +296,10 @@ class AnthropicClient:
         if message.stop_reason == "refusal":  # the fallback declined too
             category = getattr(message.stop_details, "category", None)
             raise LLMError(f"{request.model} declined to answer ({category})", retryable=False)
+        text = "".join(block.text for block in message.content if block.type == "text")
         return LLMResponse(
-            text="".join(block.text for block in message.content if block.type == "text"),
+            # Claude has no JSON mode: a fenced object is what was asked for, unwrapped.
+            text=unfenced(text) if request.json_mode else text,
             input_tokens=message.usage.input_tokens,
             output_tokens=message.usage.output_tokens,
             finish_reason={"end_turn": "stop", "max_tokens": "length"}.get(

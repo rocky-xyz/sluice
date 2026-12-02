@@ -268,3 +268,13 @@ def test_the_run_id_is_the_council_s(stocked, tmp_path):  # noqa: F811
         state["meta"].run_id.startswith("NVDA_") and "council-c1-cafe0123" in state["meta"].run_id
     )
     assert CLOSE.strftime("%Y%m%d") in state["meta"].run_id
+
+
+def test_the_report_names_each_member_by_the_chair_s_label(stocked, tmp_path):  # noqa: F811
+    state = go(council(stocked, tmp_path, Panel()))
+    text = text_of(council_report(state, COUNCIL))
+    labels = state["labels"]
+    headers = [text.index(f"{label} · {labels[label]}") for label in sorted(labels)]
+    assert headers == sorted(headers)  # columns in the order the chair saw them
+    for label, member in labels.items():
+        assert f"Member {label} · {member}" in text

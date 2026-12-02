@@ -151,11 +151,19 @@ def scenarios_section(state: CouncilState, council: CouncilConfig) -> list[Rende
         f"Scale {100 * bands.sigma:.1f}% (1.4826 × MAD of {bands.samples} ten-day returns "
         f"through {bands.through})."
     )
+    # In the chair's order, under the labels it saw, so that "Member A" in its text can be found.
+    labels = state.get("labels") or {}
+    label_of = {member: label for label, member in labels.items()}
+    names = [labels[label] for label in sorted(labels)] or list(council.members)
+    names = [name for name in names if name in views]
+
+    def who(name: str) -> str:
+        return f"{label_of[name]} · {name}" if name in label_of else name
+
     table = Table(box=None, padding=(0, 2))
     table.add_column("")
-    names = [name for name in council.members if name in views]
     for name in names:
-        table.add_column(f"{name}\n{model_name(council.members[name])}", justify="right")
+        table.add_column(f"{who(name)}\n{model_name(council.members[name])}", justify="right")
     if pooled is not None:
         table.add_column("median", justify="right", style="bold")
     for scenario in scenarios.SCENARIOS:
@@ -172,7 +180,7 @@ def scenarios_section(state: CouncilState, council: CouncilConfig) -> list[Rende
         parts += [Text(""), Text(f"Dispersion {pooled.dispersion:.2f} ({pooled.level})")]
     out.append(Panel(Group(*parts), border_style="magenta"))
     for name in names:
-        title = f"{name} ({model_name(council.members[name])})"
+        title = f"Member {who(name)} ({model_name(council.members[name])})"
         out.append(Panel(Text(views[name].summary), title=title, border_style="blue"))
     return out
 
