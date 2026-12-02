@@ -231,13 +231,15 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver | None = None) -> 
     return graph.compile(checkpointer=checkpointer)
 
 
-def open_checkpointer(path: str | Path = DEFAULT_CHECKPOINTS) -> SqliteSaver:
-    """SQLite checkpoints. The caller closes `.conn`."""
+def open_checkpointer(
+    path: str | Path = DEFAULT_CHECKPOINTS, models: tuple[type, ...] = STATE_MODELS
+) -> SqliteSaver:
+    """SQLite checkpoints that can read back `models`. The caller closes `.conn`."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # LangGraph runs nodes on worker threads.
     conn = sqlite3.connect(path, check_same_thread=False)
-    allowed = [(model.__module__, model.__name__) for model in STATE_MODELS]
+    allowed = [(model.__module__, model.__name__) for model in models]
     return SqliteSaver(conn, serde=JsonPlusSerializer(allowed_msgpack_modules=allowed))
 
 
@@ -266,6 +268,12 @@ def run(
         config_digest=config.digest,
         repeat=repeat,
     )
+    return resume(graph, meta)
+
+
+def resume(graph: CompiledStateGraph, meta: Meta) -> dict:
+    """Run `meta`'s run on `graph` from wherever an earlier attempt left it (see `run`)."""
+    run_id = meta.run_id
     thread = {"configurable": {"thread_id": run_id}}
     if graph.checkpointer is None:
         return graph.invoke({"meta": meta}, thread)

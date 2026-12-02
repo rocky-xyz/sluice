@@ -396,7 +396,13 @@ def research_manager(state: PipelineState, llm: CachedLLM, config: PipelineConfi
     verdict = Verdict(**answer.model_dump(exclude={"followups"}))
     if answer.followups:  # a preliminary view; the analysts answer, then it decides again
         return {"pending": answer.followups, "preliminary": verdict, "usage": usage}
+    notes = decision_notes(meta, inputs)
+    return {"decision": Decision(**verdict.model_dump(), notes=notes), "usage": usage}
+
+
+def decision_notes(meta: Meta, inputs: Inputs) -> list[str]:
+    """What code adds to a rating: coverage gaps and, ad hoc, a ticker outside the universe."""
     notes = [f"Gap in {gap.kind}: {gap.reason}." for gap in inputs.gaps]
     if meta.mode == "adhoc" and meta.ticker not in UNIVERSE:
         notes.append(OUTSIDE_UNIVERSE)
-    return {"decision": Decision(**verdict.model_dump(), notes=notes), "usage": usage}
+    return notes
