@@ -1,5 +1,6 @@
 """How fresh the news store is before a decision made now (docs/specs/14, task 15.1)."""
 
+import itertools
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -201,3 +202,81 @@ def test_a_missing_pull_is_only_reported():
 @pytest.mark.parametrize("mode, checked", [("adhoc", True), ("backtest", False)])
 def test_only_a_decision_made_now_checks_the_news(mode, checked):
     assert flow.checks_news(mode) is checked
+
+
+# --- import marks (docs/specs/15: live collection must not hide an archive not imported) ---
+
+
+_ids = itertools.count(1)
+
+
+def _finnhub_raw(n: int, fetched: str) -> dict:
+    stamp = int(datetime.fromisoformat(fetched).timestamp()) - 3600
+    return {
+        "category": "company", "datetime": stamp, "headline": f"Story {n}", "id": n,
+        "image": "", "related": "NVDA", "source": "Reuters", "summary": "",
+        "url": f"https://example.com/finnhub/{n}",
+    }  # fmt: skip
+
+
+def _write_finnhub(raw, *fetched: str):
+    folder = raw / "finnhub"
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "2026-12-02.jsonl").open("a") as out:
+        for f in fetched:
+            record = {"ticker": "NVDA", "fetched_at": f, "raw": _finnhub_raw(next(_ids), f)}
+            out.write(json.dumps(record) + "\n")
+
+
+def test_importing_the_archive_marks_how_far_it_was_imported(tmp_path):
+    raw = tmp_path / "raw"
+    _write_finnhub(raw, "2026-12-02T10:00:00+00:00", "2026-12-02T14:00:00.700000+00:00")
+    with NewsStore(tmp_path / "news.db") as store:
+        assert store.import_marks() == {}
+        freshness.import_directory(raw, store, raw)
+        assert store.import_marks() == {"finnhub": datetime(2026, 12, 2, 14, 0, tzinfo=UTC)}
+
+
+def test_importing_another_directory_marks_nothing(tmp_path):
+    other = tmp_path / "local" / "raw"
+    _write_finnhub(other, "2026-12-02T14:00:00+00:00")
+    with NewsStore(tmp_path / "news.db") as store:
+        freshness.import_directory(other, store, tmp_path / "raw")
+        assert store.import_marks() == {}
+
+
+def test_live_collection_does_not_hide_an_archive_not_imported(tmp_path):
+    raw, db = tmp_path / "raw", tmp_path / "news.db"
+    _write_finnhub(raw, "2026-12-02T10:00:00+00:00")
+    with NewsStore(db) as store:
+        freshness.import_directory(raw, store, raw)
+        store.add([_item(1, "finnhub", at(0.5))])  # a decision made now fetched Finnhub live
+    _write_finnhub(raw, "2026-12-02T14:00:00+00:00")  # pulled, not imported
+    state = freshness.check(NOW, raw, db)
+    assert state.unimported == ("finnhub",)
+    freshness.import_collected(raw, db)
+    assert freshness.check(NOW, raw, db).fresh
+
+
+def test_without_a_mark_the_store_s_newest_fetch_decides_as_before(tmp_path):
+    raw, db = tmp_path / "raw", tmp_path / "news.db"
+    _write_finnhub(raw, "2026-12-02T14:00:00+00:00")
+    with NewsStore(db) as store:
+        store.add([_item(1, "finnhub", datetime(2026, 12, 2, 13, 0, tzinfo=UTC))])
+    assert freshness.check(NOW, raw, db).unimported == ("finnhub",)
+    with NewsStore(db) as store:
+        store.add([_item(2, "finnhub", datetime(2026, 12, 2, 14, 0, tzinfo=UTC))])
+    assert freshness.check(NOW, raw, db).fresh
+
+
+def test_a_store_made_before_marks_gains_the_table_empty(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "news.db"
+    with NewsStore(db) as store:
+        store.add([_item(1, "finnhub", at(1))])
+    with sqlite3.connect(db) as conn:
+        conn.execute("DROP TABLE import_marks")
+    with NewsStore(db) as store:
+        assert store.import_marks() == {}
+        assert store.newest_fetched() == {"finnhub": at(1)}

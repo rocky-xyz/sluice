@@ -4,10 +4,13 @@ Two ways it can be behind. Not imported: the collected archive under
 `data/raw/` holds records the store lacks, so `sluice news import` is due.
 Not pulled: the newest collected record is more than a day old, so the
 collection repository needs `git -C data pull` first; nothing here runs git.
-Sources are compared one by one: a decision made now collects Yahoo news for
-its ticker straight into the store, which makes Yahoo look imported, while
-Finnhub only ever comes from the archive. Without an archive (no collection
-repository cloned), only the store's own newest item is looked at.
+Sources are compared one by one, each against its import mark: the newest
+fetch time the archive held when it was last imported (docs/specs/15). A
+decision made now collects news for its ticker straight into the store, so the
+store's own newest fetch time cannot tell whether the archive was imported; it
+is used only for a source not imported since marks were kept. Without an
+archive (no collection repository cloned), only the store's own newest item is
+looked at.
 """
 
 import json
@@ -96,14 +99,25 @@ def newest_collected(raw: Path = RAW, sources: tuple[str, ...] = SOURCES) -> dic
 
 
 def check(now: datetime, raw: Path = RAW, db: Path = Path("data/news.db")) -> Freshness:
+    collected = newest_collected(raw)
     with NewsStore(db) as store:
         imported = store.newest_fetched()
-    return judge(newest_collected(raw), imported, now)
+        if collected:  # a mark, where there is one, says how far the archive was imported
+            imported |= store.import_marks()
+    return judge(collected, imported, now)
 
 
-def import_directory(directory: Path, store: NewsStore) -> list[tuple[Path, ImportResult]]:
-    """Load every source's archived records under `directory`; the store's clusters are not rebuilt."""
-    return [(directory / m.SOURCE, m.import_archive(directory, store)) for m in (yahoo, finnhub)]
+def import_directory(
+    directory: Path, store: NewsStore, raw: Path = RAW
+) -> list[tuple[Path, ImportResult]]:
+    """Load every source's archived records under `directory`; the store's clusters are not rebuilt.
+
+    Importing the collected archive `raw` also marks how far it was imported.
+    """
+    marks = newest_collected(directory) if directory.resolve() == raw.resolve() else {}
+    results = [(directory / m.SOURCE, m.import_archive(directory, store)) for m in (yahoo, finnhub)]
+    store.mark_imported(marks)
+    return results
 
 
 def describe(folder: Path, result: ImportResult) -> str:
@@ -116,7 +130,7 @@ def describe(folder: Path, result: ImportResult) -> str:
 def import_collected(raw: Path = RAW, db: Path = Path("data/news.db")) -> str:
     """`sluice news import` for the collected archive only; one line on what it added."""
     with NewsStore(db) as store:
-        results = import_directory(raw, store)
+        results = import_directory(raw, store, raw)
         store.rebuild_clusters()
     new = sum(result.inserted for _, result in results)
     return f"Imported {new} new news items from {raw}."

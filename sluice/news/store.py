@@ -1,6 +1,6 @@
 import hashlib
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Self
@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS article_tickers (
 CREATE INDEX IF NOT EXISTS idx_article_tickers_ticker ON article_tickers(ticker);
 CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at);
 CREATE INDEX IF NOT EXISTS idx_articles_cluster_id ON articles(cluster_id);
+-- Per source, the newest fetch time in data/raw when it was last imported (docs/specs/15).
+-- Live collection adds articles with fresh fetch times, so the articles cannot tell.
+CREATE TABLE IF NOT EXISTS import_marks (
+    source         TEXT PRIMARY KEY,
+    newest_fetched TEXT NOT NULL
+);
 """
 
 
@@ -102,6 +108,19 @@ class NewsStore:
             "SELECT source, MAX(fetched_at) FROM articles GROUP BY source"
         ).fetchall()
         return {source: parse_utc(newest) for source, newest in rows}
+
+    def import_marks(self) -> dict[str, datetime]:
+        """Source -> the newest fetch time in the collected archive when it was last imported."""
+        rows = self._conn.execute("SELECT source, newest_fetched FROM import_marks").fetchall()
+        return {source: parse_utc(newest) for source, newest in rows}
+
+    def mark_imported(self, marks: Mapping[str, datetime]) -> None:
+        with self._conn:
+            self._conn.executemany(
+                "INSERT INTO import_marks (source, newest_fetched) VALUES (?, ?)"
+                " ON CONFLICT(source) DO UPDATE SET newest_fetched = excluded.newest_fetched",
+                [(source, format_utc(newest)) for source, newest in marks.items()],
+            )
 
     def __enter__(self) -> Self:
         return self
