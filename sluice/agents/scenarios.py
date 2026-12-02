@@ -81,8 +81,12 @@ def bands_from_closes(
         for (_, s0, b0), (_, s, b) in zip(joined, joined[HORIZON:], strict=False)
     ][-config.window_days :]
     if len(returns) < config.min_samples:
+        prices = (
+            f"{len(joined)} trading days of prices since {joined[0][0]}" if joined else "no prices"
+        )
         raise InsufficientHistory(
-            f"{len(returns)} ten-day returns to set the bands on; {config.min_samples} needed"
+            f"{len(returns)} ten-day returns to set the bands on ({prices}); "
+            f"{config.min_samples} needed, about a year of trading"
         )
     centre = statistics.median(returns)
     sigma = MAD_TO_SIGMA * statistics.median(abs(r - centre) for r in returns)

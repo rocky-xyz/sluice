@@ -151,9 +151,11 @@ def spend(tally: Tally, start: datetime, end: datetime) -> Spend:
 
 # --- a council run's cost before and after (docs/specs/13, task 14.7) ---
 
-# Assumed tokens (input, output) of one call, until trial runs say otherwise (spec 13).
-MEMBER_TOKENS = (8_000, 4_000)
-CHAIR_TOKENS = (10_000, 6_000)
+# Assumed tokens (input, output) of one call, for a council not yet archived. Rounded up from
+# the 14.8 trial runs (2026-12-02): members 1.6-2.9k in and 0.9-6.5k out (DeepSeek's
+# reasoning the most), the chair 5.2-7.0k in and 1.2-2.1k out.
+MEMBER_TOKENS = (3_000, 3_000)
+CHAIR_TOKENS = (7_000, 2_500)
 ANALYST_ROLES = ("market_analyst", "news_analyst", "fundamentals_analyst")
 
 
@@ -181,8 +183,11 @@ class Estimate:
     dollars: float
     analysts_included: bool  # False: no saved run of the pipeline to average
     unpriced: tuple[str, ...] = ()
+    runs: int = 0  # archived runs the figure is the mean of; 0: by assumption
 
     def describe(self) -> str:
+        if self.runs:
+            return f"about ${self.dollars:.2f}, the mean of {self.runs} run{'s' * (self.runs > 1)}"
         text = f"about ${self.dollars:.2f} at peak prices"
         if not self.analysts_included:
             text += ", analysts not included"

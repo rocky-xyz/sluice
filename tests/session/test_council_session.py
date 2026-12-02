@@ -278,3 +278,77 @@ def test_the_report_names_each_member_by_the_chair_s_label(stocked, tmp_path):  
     assert headers == sorted(headers)  # columns in the order the chair saw them
     for label, member in labels.items():
         assert f"Member {label} · {member}" in text
+
+
+# --- 14.8: history checked before asking, estimate from archived runs ---
+
+
+def test_a_short_history_is_why_no_council_is_offered(root):
+    offer = flow.offer_council("ANT", KEYS, root, history=lambda council: "too short")
+    assert offer == "too short"
+    assert isinstance(flow.offer_council("NVDA", KEYS, root, history=lambda c: None), tuple)
+
+
+def test_the_history_is_not_checked_when_a_key_is_missing(root):
+    asked = []
+    flow.offer_council("NVDA", {}, root, history=lambda c: asked.append(c) or None)
+    assert asked == []
+
+
+def _prices(tmp_path, days: int):
+    from sluice.prices.store import PriceStore
+    from tests.agents.test_pipeline import DAY
+    from tests.prices.series import series
+
+    store = PriceStore(tmp_path / "prices.db")
+    store.replace("ANT", series(DAY, days))
+    store.replace("SPY", series(DAY, 260))
+    store.close()
+
+    def made(*args, fetch=None, **kwargs):
+        return PriceStore(tmp_path / "prices.db")
+
+    return made
+
+
+@pytest.mark.parametrize("days, short", [(8, True), (260, False)])
+def test_the_history_check_reads_the_bands(monkeypatch, tmp_path, days, short):
+    import sluice.prices.store
+
+    monkeypatch.setattr(sluice.prices.store, "PriceStore", _prices(tmp_path, days))
+    problem = flow.history_check("ANT", CLOSE)(COUNCIL)
+    if short:
+        assert problem.startswith("too short a price history: ")
+        assert "8 trading days of prices since" in problem
+    else:
+        assert problem is None
+
+
+def test_a_fetch_that_fails_leaves_the_history_to_the_run(monkeypatch):
+    import sluice.prices.store
+
+    def broken(*args, **kwargs):
+        raise OSError("Yahoo is down")
+
+    monkeypatch.setattr(sluice.prices.store, "PriceStore", broken)
+    assert flow.history_check("NVDA", CLOSE)(COUNCIL) is None
+
+
+def test_the_estimate_is_the_mean_of_this_council_s_archived_runs(tmp_path):
+    archive = tmp_path / "archive.jsonl"
+    rows = [
+        {"council_version": "c1", "council_digest": "cafe0123", "cost_usd": 0.10},
+        {"council_version": "c1", "council_digest": "cafe0123", "cost_usd": 0.14},
+        {"council_version": "c1", "council_digest": "other000", "cost_usd": 9.0},
+        {"council_version": "c2", "council_digest": "cafe0123", "cost_usd": 9.0},
+    ]
+    archive.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    estimate = flow.estimate(COUNCIL, tmp_path / "sessions", archive)
+    assert estimate.dollars == pytest.approx(0.12)
+    assert estimate.describe() == "about $0.12, the mean of 2 runs"
+
+
+def test_without_archived_runs_the_estimate_is_by_assumption(tmp_path):
+    estimate = flow.estimate(COUNCIL, tmp_path / "sessions", tmp_path / "none.jsonl")
+    assert estimate.runs == 0
+    assert estimate.describe().endswith("at peak prices, analysts not included")

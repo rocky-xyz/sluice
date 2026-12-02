@@ -62,11 +62,25 @@ def record(state: CouncilState, council: CouncilConfig) -> dict:
     }
 
 
-def archived(run_id: str, path: Path = ARCHIVE) -> bool:
+def _rows(path: Path) -> list[dict]:
     if not path.exists():
-        return False
+        return []
     with path.open() as lines:
-        return any(json.loads(line).get("run_id") == run_id for line in lines if line.strip())
+        return [json.loads(line) for line in lines if line.strip()]
+
+
+def past_costs(council: CouncilConfig, path: Path = ARCHIVE) -> list[float]:
+    """`cost_usd` of each archived run of this very council: its version and digest."""
+    return [
+        row["cost_usd"]
+        for row in _rows(path)
+        if row.get("council_version") == council.version
+        and row.get("council_digest") == council.digest
+    ]
+
+
+def archived(run_id: str, path: Path = ARCHIVE) -> bool:
+    return any(row.get("run_id") == run_id for row in _rows(path))
 
 
 def append(state: CouncilState, council: CouncilConfig, path: Path = ARCHIVE) -> bool:

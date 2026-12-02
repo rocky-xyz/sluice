@@ -163,3 +163,16 @@ def test_other_runs_get_other_orders():
         for d in range(1, 10)
     }
     assert len(orders) > 1
+
+
+def test_too_short_a_history_says_how_many_days_there_are():
+    eight = _series(_stock_logs())[:8]
+    with pytest.raises(InsufficientHistory) as raised:
+        bands_from_closes(eight, FLAT, CONFIG)
+    assert f"8 trading days of prices since {eight[0][0]}" in str(raised.value)
+    assert "about a year of trading" in str(raised.value)
+
+
+def test_no_prices_at_all_say_so():
+    with pytest.raises(InsufficientHistory, match=r"0 ten-day returns .*\(no prices\)"):
+        bands_from_closes([], FLAT, CONFIG)

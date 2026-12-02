@@ -14,7 +14,7 @@ only puts the questions.
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -27,6 +27,7 @@ from rich.text import Text
 
 from sluice import __version__
 from sluice.agents import configure as cfg
+from sluice.agents import council_archive
 from sluice.agents.config import (
     CONFIG_ROOT,
     CouncilConfig,
@@ -35,6 +36,7 @@ from sluice.agents.config import (
     load_config,
     load_council,
 )
+from sluice.agents.scenarios import InsufficientHistory, compute_bands
 from sluice.costs import Estimate, analyst_calls, council_estimate
 from sluice.evolution.pipelines import champion
 from sluice.market_calendar import close_of, last_closed_session
@@ -128,9 +130,17 @@ def council_line(council: CouncilConfig) -> str:
 
 
 def offer_council(
-    ticker: str, environ: Mapping[str, str], root: Path = CONFIG_ROOT, version: str | None = None
+    ticker: str,
+    environ: Mapping[str, str],
+    root: Path = CONFIG_ROOT,
+    version: str | None = None,
+    history: Callable[[CouncilConfig], str | None] | None = None,
 ) -> tuple[CouncilConfig, PipelineConfig] | str:
-    """The council (`version`, by default the current one) and its pipeline, or why not."""
+    """The council (`version`, by default the current one) and its pipeline, or why not.
+
+    `history`, given a council, says why the ticker's prices cannot set its bands;
+    it is asked last, as it may fetch prices.
+    """
     if canonical(ticker) == BENCHMARK:
         return f"{BENCHMARK} is the benchmark its scenarios are measured against"
     try:
@@ -142,10 +152,40 @@ def offer_council(
         return f"{', '.join(missing)} not set (put them in .env)"
     if pipeline.news.weighted and (problems := cfg.weighting_problems(pipeline)):
         return "; ".join(problems)
+    if history is not None and (problem := history(council)):
+        return problem
     return council, pipeline
 
 
-def estimate(council: CouncilConfig, sessions: Path = SESSIONS) -> Estimate:
+def history_check(ticker: str, now: datetime) -> Callable[[CouncilConfig], str | None]:
+    """Whether `ticker` has the price history a council's bands need as of `now`.
+
+    Prices are fetched when the store lacks them, as the run would. A fetch that
+    fails now says nothing about the history: the run itself will report it.
+    """
+
+    def check(council: CouncilConfig) -> str | None:
+        from sluice.prices.store import PriceStore
+        from sluice.prices.yahoo import fetch_bars
+
+        try:
+            with PriceStore(fetch=fetch_bars) as prices:
+                compute_bands(ticker, now, prices, council.bands, BENCHMARK)
+        except InsufficientHistory as exc:
+            return f"too short a price history: {exc}"
+        except Exception:  # noqa: BLE001 - not a verdict on the history; the run reports it
+            return None
+        return None
+
+    return check
+
+
+def estimate(
+    council: CouncilConfig, sessions: Path = SESSIONS, archive: Path = council_archive.ARCHIVE
+) -> Estimate:
+    """The mean cost of this council's archived runs; without any, by assumption."""
+    if costs := council_archive.past_costs(council, archive):
+        return Estimate(sum(costs) / len(costs), True, runs=len(costs))
     runs = analyst_calls(council.pipeline, sessions)
     return council_estimate(council.members.values(), council.chair.model, runs)
 
@@ -272,7 +312,7 @@ def ask(
                 )
             else:
                 mode, day = "adhoc", None
-                council, config = _council_question(asked, console, ticker, environ, root)
+                council, config = _council_question(asked, console, ticker, environ, root, now)
                 if council is None:
                     config = load_config(champion(root), root)
                     problems = cfg.weighting_problems(config) if config.news.weighted else []
@@ -298,11 +338,11 @@ def ask(
         return None
 
 
-def _council_question(asked, console: Console, ticker: str, environ, root: Path):
+def _council_question(asked, console: Console, ticker: str, environ, root: Path, now: datetime):
     """The user session's council question: (council, its pipeline), or (None, None)."""
     import questionary
 
-    offer = offer_council(ticker, environ, root)
+    offer = offer_council(ticker, environ, root, history=history_check(ticker, now))
     if isinstance(offer, str):
         console.print(f"Multi-model council off: {offer}. Running the champion.", markup=False)
         return None, None
@@ -358,7 +398,7 @@ def _developer_questions(
         ))  # fmt: skip
         if name.startswith(COUNCIL):
             version = name.removeprefix(COUNCIL)
-            offer = offer_council(ticker, environ, root, version)
+            offer = offer_council(ticker, environ, root, version, history_check(ticker, now))
             if isinstance(offer, str):
                 console.print(f"Cannot run council {version}: {offer}", markup=False)
                 continue
