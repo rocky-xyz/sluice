@@ -31,6 +31,7 @@ from sluice.universe import canonical
 
 DEFAULT_CHECKPOINTS = Path("data/local/checkpoints.db")
 FOLLOWUP = "followup"  # the analysts answering the research manager's questions (task 9.5)
+ANALYSTS_DONE = "analysts_done"  # waits for every chosen analyst
 
 
 @dataclass(frozen=True)
@@ -54,38 +55,34 @@ class Deps:
     on_event: events.OnEvent | None = None  # nodes report start and finish (docs/specs/12)
 
 
-def build_graph(
-    deps: Deps, checkpointer: BaseCheckpointSaver | None = None
-) -> CompiledStateGraph:
-    """prefetch -> the chosen analysts side by side -> bull/bear debate -> research manager.
+# The parts shared with the council graph (docs/specs/13, task 14.5): what the pipeline does
+# before its debate. Their state is any graph state with the pipeline's channels for them
+# (`meta`, `inputs`, `reports`, `usage`, `retrieved`).
+Node = Callable[[PipelineState], dict]
+Add = Callable[[str, Node], None]
 
-    With a [tools] section in the config, prefetch only notes what an ad-hoc run
-    could not bring in, each analyst fetches its own data in a tool loop, and the
-    manager may send questions back once before deciding.
 
-    The analysts do not depend on each other. `analysts_done` waits for all
-    of them, so what follows runs once and only when none of them failed. A
-    config picks which analysts run (task 11.4); by default all three do. The
-    debate is a loop: bull, bear, and back to bull until the configured number
-    of rounds is done. Any role that fails ends the run. The manager validates
-    its own answer, because a rejected answer has to be asked again and the
-    retry lives with the call.
+def node_adder(graph: StateGraph, on_event: events.OnEvent | None) -> Add:
+    """Adds a node, wrapped to report its start and finish when there is a listener.
 
-    Backtests and ad-hoc runs share this graph. An ad-hoc run only does more
-    before pre-fetching: it brings its ticker's news and statements up to date.
+    Without a listener the nodes are added as they are: the graph is the one of before.
     """
-    rounds = deps.config.debate_rounds
+
+    def add(name: str, node: Node) -> None:
+        graph.add_node(name, node if on_event is None else events.reporting(name, node, on_event))
+
+    return add
+
+
+def prefetch_node(deps: Deps) -> Node:
+    """Brings an ad-hoc run's data up to date, then pre-fetches unless the analysts use tools."""
     chosen = deps.config.selected_analysts
 
-    def prefetch_node(state: PipelineState) -> dict:
+    def node(state: PipelineState) -> dict:
         meta = state["meta"]
         failures = []
         if meta.mode == "adhoc":  # only for the analysts that run: nothing else would read it
-            if (
-                "news" in chosen
-                and deps.collect_news
-                and (error := deps.collect_news(meta.ticker))
-            ):
+            if "news" in chosen and deps.collect_news and (error := deps.collect_news(meta.ticker)):
                 failures.append(Gap(kind="news", reason=f"live collection failed: {error}"))
             if (
                 "fundamentals" in chosen
@@ -107,26 +104,75 @@ def build_graph(
         )
         return {"inputs": inputs.model_copy(update={"gaps": [*failures, *inputs.gaps]})}
 
-    def with_tools(state: PipelineState, role: str) -> dict:
-        return loop.tool_analyst(state, deps.llm, deps.config, role, context(state))
+    return node
 
-    def market_analyst_node(state: PipelineState) -> dict:
-        if deps.config.tools is not None:
-            return with_tools(state, roles.MARKET_ANALYST)
-        return roles.market_analyst(state, deps.llm, deps.config)
 
-    def news_analyst_node(state: PipelineState) -> dict:
-        if deps.config.tools is not None:
-            return with_tools(state, roles.NEWS_ANALYST)
-        return roles.news_analyst(state, deps.llm, deps.config)
+def tool_context(deps: Deps, state: PipelineState) -> ToolContext:
+    meta = state["meta"]
+    return ToolContext(
+        meta.ticker, meta.decision_time, deps.store, deps.prices, deps.statements, deps.config
+    )
 
-    def fundamentals_analyst_node(state: PipelineState) -> dict:
-        if deps.config.tools is not None:
-            return with_tools(state, roles.FUNDAMENTALS_ANALYST)
-        return roles.fundamentals_analyst(state, deps.llm, deps.config)
 
-    def analysts_done_node(state: PipelineState) -> dict:
-        return {}
+def analyst_nodes(deps: Deps) -> dict[str, Node]:
+    """The chosen analysts' nodes by role; each fetches with tools when the config has them."""
+    plain = {
+        roles.MARKET_ANALYST: roles.market_analyst,
+        roles.NEWS_ANALYST: roles.news_analyst,
+        roles.FUNDAMENTALS_ANALYST: roles.fundamentals_analyst,
+    }
+
+    def analyst(role: str) -> Node:
+        def node(state: PipelineState) -> dict:
+            if deps.config.tools is not None:
+                return loop.tool_analyst(
+                    state, deps.llm, deps.config, role, tool_context(deps, state)
+                )
+            return plain[role](state, deps.llm, deps.config)
+
+        return node
+
+    chosen = deps.config.selected_analysts
+    # Only the chosen ones get a node, so `analysts_done` waits for them alone (task 11.4).
+    return {role: analyst(role) for role in plain if roles.ANALYSTS[role] in chosen}
+
+
+def analysts_done_node(state: PipelineState) -> dict:
+    """Only waits: what follows runs once, after every analyst."""
+    return {}
+
+
+def add_analysts(graph: StateGraph, deps: Deps, add: Add, after: str) -> None:
+    """The chosen analysts side by side, each after `after`, all before `analysts_done`.
+
+    The caller adds `analysts_done` (a node that only waits) and what follows it.
+    """
+    analysts = analyst_nodes(deps)
+    for name, node in analysts.items():
+        add(name, node)
+        graph.add_edge(after, name)
+    graph.add_edge(list(analysts), ANALYSTS_DONE)
+
+
+def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
+    """prefetch -> the chosen analysts side by side -> bull/bear debate -> research manager.
+
+    With a [tools] section in the config, prefetch only notes what an ad-hoc run
+    could not bring in, each analyst fetches its own data in a tool loop, and the
+    manager may send questions back once before deciding.
+
+    The analysts do not depend on each other. `analysts_done` waits for all
+    of them, so what follows runs once and only when none of them failed. A
+    config picks which analysts run (task 11.4); by default all three do. The
+    debate is a loop: bull, bear, and back to bull until the configured number
+    of rounds is done. Any role that fails ends the run. The manager validates
+    its own answer, because a rejected answer has to be asked again and the
+    retry lives with the call.
+
+    Backtests and ad-hoc runs share this graph. An ad-hoc run only does more
+    before pre-fetching: it brings its ticker's news and statements up to date.
+    """
+    rounds = deps.config.debate_rounds
 
     def bull_node(state: PipelineState) -> dict:
         return roles.debater(state, deps.llm, deps.config, roles.BULL)
@@ -137,14 +183,10 @@ def build_graph(
     def research_manager_node(state: PipelineState) -> dict:
         return roles.research_manager(state, deps.llm, deps.config)
 
-    def context(state: PipelineState) -> ToolContext:
-        meta = state["meta"]
-        return ToolContext(
-            meta.ticker, meta.decision_time, deps.store, deps.prices, deps.statements, deps.config
-        )
-
     def followup_node(state: PipelineState) -> dict:
-        return loop.answer_followups(state, deps.llm, deps.config, lambda: context(state))
+        return loop.answer_followups(
+            state, deps.llm, deps.config, lambda: tool_context(deps, state)
+        )
 
     def after_manager(state: PipelineState) -> str:
         if state["meta"].status == "failed" or not state.get("pending"):
@@ -168,34 +210,18 @@ def build_graph(
         finished = sum(turn.side == roles.BEAR for turn in state["debate"])
         return roles.RESEARCH_MANAGER if finished >= rounds else roles.BULL
 
-    every_analyst = {
-        roles.MARKET_ANALYST: market_analyst_node,
-        roles.NEWS_ANALYST: news_analyst_node,
-        roles.FUNDAMENTALS_ANALYST: fundamentals_analyst_node,
-    }
-    # Only the chosen ones get a node, so `analysts_done` waits for them alone (task 11.4).
-    analysts = {
-        role: node for role, node in every_analyst.items() if roles.ANALYSTS[role] in chosen
-    }
     graph = StateGraph(PipelineState)
-
-    def add(name: str, node: Callable[[PipelineState], dict]) -> None:
-        # Without a listener the nodes are added as they are: the graph is the one of before.
-        on_event = deps.on_event
-        graph.add_node(name, node if on_event is None else events.reporting(name, node, on_event))
-
-    add("prefetch", prefetch_node)
-    add("analysts_done", analysts_done_node)
+    add = node_adder(graph, deps.on_event)
+    # The order nodes are added in is kept as it was: the compiled graph lists them so.
+    add("prefetch", prefetch_node(deps))
+    add(ANALYSTS_DONE, analysts_done_node)
     add(roles.BULL, bull_node)
     add(roles.BEAR, bear_node)
     add(roles.RESEARCH_MANAGER, research_manager_node)
     graph.add_edge(START, "prefetch")
-    for name, node in analysts.items():
-        add(name, node)
-        graph.add_edge("prefetch", name)
-    graph.add_edge(list(analysts), "analysts_done")
+    add_analysts(graph, deps, add, after="prefetch")
     graph.add_conditional_edges(
-        "analysts_done", after_analysts, [roles.BULL, roles.RESEARCH_MANAGER, END]
+        ANALYSTS_DONE, after_analysts, [roles.BULL, roles.RESEARCH_MANAGER, END]
     )
     graph.add_conditional_edges(roles.BULL, after_bull, [roles.BEAR, END])
     graph.add_conditional_edges(roles.BEAR, after_bear, [roles.BULL, roles.RESEARCH_MANAGER, END])
