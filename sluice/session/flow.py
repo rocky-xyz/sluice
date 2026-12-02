@@ -70,7 +70,7 @@ class Plan:
 def welcome(console: Console) -> None:
     body = Text(BANNER.strip("\n"), style="bold cyan")
     body.append(f"\n\nsluice {__version__} · multi-agent equity research\n", style="bold")
-    body.append("Gather data → analysts → bull/bear debate → research manager\n")
+    body.append("Gather data → analysts → a multi-model council or a bull/bear debate → a rating\n")
     body.append("A research aid, not trading advice.", style="dim")
     console.print(Panel(body, border_style="cyan", padding=(1, 4)))
 
