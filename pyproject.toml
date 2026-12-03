@@ -28,8 +28,14 @@ dependencies = [
 [project.scripts]
 sluice = "sluice.cli:app"
 
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.3,<3",
+]
+
 [dependency-groups]
 dev = [
+    "mcp>=2.3,<3",
     "pytest>=8",
     "ruff>=0.6",
 ]

@@ -31,8 +31,8 @@ def copy(n: int, published: datetime, title: str) -> NewsItem:
     return article(n, published, title).model_copy(update={"url": f"https://example.org/{n}"})
 
 
-@pytest.fixture
-def paths(tmp_path):
+def make_stores(tmp_path) -> Paths:
+    """Stores with news on both sides of AS_OF and prices past it, for the server to read."""
     paths = Paths(tmp_path / "news.db", tmp_path / "prices.db", tmp_path / "statements")
     with NewsStore(paths.news) as news, PriceStore(paths.prices) as prices:
         news.add(
@@ -51,6 +51,11 @@ def paths(tmp_path):
         prices.replace("SPY", series(LATER, 270, drift=0.001))
     stock(FundamentalsStore(paths.statements), "NVDA")
     return paths
+
+
+@pytest.fixture
+def paths(tmp_path):
+    return make_stores(tmp_path)
 
 
 def ask(paths, name, **arguments):

@@ -621,6 +621,36 @@ def score_reports_command(
         raise typer.Exit(code=1)
 
 
+@app.command("mcp", rich_help_panel=DATA)
+def mcp() -> None:
+    """Serve the local data to MCP clients over stdio, point in time and read-only.
+
+    Run it from the repository, e.g. `claude mcp add sluice -- uv run --directory
+    /path/to/sluice sluice mcp`. Every tool takes a ticker and the decision time
+    as_of, and returns only what was published before it. Nothing is fetched or written.
+    """
+    import importlib.util
+
+    if importlib.util.find_spec("mcp") is None:
+        typer.echo(
+            "The MCP SDK is not installed: pip install 'sluice[mcp]', or uv sync in the "
+            "repository.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    from sluice import mcp_server
+
+    missing = mcp_server.missing_files()
+    if missing:
+        typer.echo(
+            f"Missing {', '.join(map(str, missing))}: start the server from the repository "
+            "directory, after `sluice news import` and a run that stored prices.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    mcp_server.serve()
+
+
 @app.command("score", rich_help_panel=DATA)
 def score(
     tickers: Annotated[

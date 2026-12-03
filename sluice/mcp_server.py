@@ -18,6 +18,7 @@ This module does not import `mcp`: `serve` does, so the rest is tested without i
 
 import json
 import re
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,7 +26,7 @@ from functools import cache
 from pathlib import Path
 
 from sluice.agents import tools
-from sluice.agents.config import PipelineConfig, load_config
+from sluice.agents.config import CONFIG_ROOT, PipelineConfig, load_config
 from sluice.agents.roles import _eastern
 from sluice.fundamentals.store import DEFAULT_ROOT as STATEMENTS_ROOT
 from sluice.fundamentals.store import FundamentalsStore
@@ -185,3 +186,55 @@ def answer(
             return Answer(result.content, True)
         notes = _notes(name, ticker, as_of, news, prices)
     return Answer("\n".join([result.content, *notes]), False)
+
+
+def missing_files(paths: Paths = DEFAULT_PATHS) -> list[Path]:
+    """What the server cannot start without, when it is not there: the stores and the config."""
+    config_file = CONFIG_ROOT / "pipeline" / f"{CONFIG_VERSION}.toml"
+    return [path for path in (paths.news, paths.prices, config_file) if not path.is_file()]
+
+
+def build_server(
+    now: Callable[[], datetime] = lambda: datetime.now(UTC), paths: Paths = DEFAULT_PATHS
+):
+    """The MCP server: our tool list, with our input schemas, and `answer` for each call."""
+    import anyio
+    from mcp import types
+    from mcp.server.lowlevel import Server
+
+    from sluice import __version__
+
+    listed = [types.Tool(**tool) for tool in tool_list()]
+
+    async def list_tools(ctx, params) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=listed)
+
+    async def call_tool(ctx, params) -> types.CallToolResult:
+        # the stores are read in a worker thread, so a slow query does not hold up the session
+        got = await anyio.to_thread.run_sync(answer, params.name, params.arguments, now(), paths)
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=got.text)], is_error=got.is_error
+        )
+
+    return Server(
+        NAME,
+        version=__version__,
+        instructions="Sluice's local research data, point in time: every tool takes the "
+        "ticker and the decision time as_of, and returns only what was published before it.",
+        on_list_tools=list_tools,
+        on_call_tool=call_tool,
+    )
+
+
+def serve(paths: Paths = DEFAULT_PATHS) -> None:
+    """Serve over stdio until the client closes. Standard output carries only the protocol."""
+    import anyio
+    from mcp.server.stdio import stdio_server
+
+    server = build_server(paths=paths)
+
+    async def main() -> None:
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
+
+    anyio.run(main)
