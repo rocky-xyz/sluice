@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import UTC, date, datetime
 
 import pytest
@@ -111,3 +112,39 @@ def test_high_and_low_are_stored_and_read_back(tmp_path):
                                    volume=5, high=103.5, low=99.25)])  # fmt: skip
         (bar,) = store.history("NVDA", date(2026, 9, 30), 1)
     assert (bar.high, bar.low) == (103.5, 99.25)
+
+
+# --- read-only opening (docs/specs/17) ---
+
+
+def test_a_read_only_store_reads_but_sqlite_refuses_writes(tmp_path):
+    with store(tmp_path) as prices:
+        prices.replace("NVDA", series(LAST, 30))
+    path = tmp_path / "prices.db"
+    before = path.read_bytes()
+
+    with PriceStore(path, read_only=True) as prices:
+        assert prices.latest("NVDA") == LAST
+        assert len(prices.history("NVDA", LAST, limit=5)) == 5
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            prices.replace("NVDA", series(LAST, 3))
+    assert path.read_bytes() == before
+
+
+def test_a_read_only_store_cannot_be_given_a_vendor(tmp_path):
+    with store(tmp_path):
+        pass
+    with pytest.raises(ValueError, match="cannot fetch"):
+        PriceStore(tmp_path / "prices.db", fetch=Vendor([]), read_only=True)
+
+
+def test_a_missing_or_older_store_is_refused_not_created_or_migrated(tmp_path):
+    path = tmp_path / "prices.db"
+    with pytest.raises(FileNotFoundError):
+        PriceStore(path, read_only=True)
+    assert not path.exists()
+
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA user_version = 3")
+    with pytest.raises(RuntimeError, match="schema version 3"):
+        PriceStore(path, read_only=True)

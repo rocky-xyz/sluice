@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sluice.market_calendar import session_of
 from sluice.news.models import AddResult, NewsItem, StoredNews
 from sluice.news.timeutil import format_utc, parse_utc
+from sluice.readonly import open_read_only
 
 # Also bumped when stored values change meaning, so that a stale database is rebuilt.
 SCHEMA_VERSION = 3
@@ -82,8 +83,14 @@ def _dedup_key(item: NewsItem) -> str:
 class NewsStore:
     """SQLite news store. Readers go through `query`, which is point-in-time."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, read_only: bool = False) -> None:
+        """With `read_only`, an existing store is opened so that SQLite refuses every write
+        (docs/specs/17): nothing is created, migrated or stamped."""
         self.path = Path(path)
+        if read_only:
+            self._conn = open_read_only(self.path, SCHEMA_VERSION)
+            self._conn.row_factory = sqlite3.Row
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # A pipeline run may read from a worker thread; each run has its own store.
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
