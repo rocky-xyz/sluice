@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1410" height="640" viewBox="0 0 1410 640">
+<rect width="1410" height="640" fill="#ffffff"/>
+<text x="30" y="28" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#6b7280" text-anchor="start" letter-spacing="0.06em">SOURCES</text>
+<text x="255" y="28" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#6b7280" text-anchor="start" letter-spacing="0.06em">DATA · POINT-IN-TIME</text>
+<text x="520" y="28" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#6b7280" text-anchor="start" letter-spacing="0.06em">DECISION</text>
+<text x="1180" y="28" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#6b7280" text-anchor="start" letter-spacing="0.06em">OUTPUT</text>
+<rect x="30" y="92" width="185" height="58" rx="8" fill="#ffffff" stroke="#4c74d9" stroke-width="1.5"/>
+<image x="44" y="107.0" width="28" height="28" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAYAAAA7MK6iAAADsUlEQVR4nMVXS0sbURT+Jg+j+KYhrUIrFBeaCiKCLotgqDt3ohRBUMFFfYIV/4CiiK58FC0uBOmim7oQjBoQhCLdKCIYRcFnQ6nEakyiSWbKOWammcSkWo39YJjMfZzvPO89ESRJkvAfoAsfID1cLhf29vaQkJDwz4JJjl6vh9FoRGpqKgRB4DF6E4RQiz0eDzQaDQwGAx4SPp+PjcnMzFTIFWKn06lMsEZBze4LkkcPGUSGJSUlXcsnYprw+/3QarW8IB4QRZEtJ/cTB7Ocn5/zQDwhCAKH8OLigr+Z+OTk5PojTtbKxARKWoWYXPBYMAQTV/OQiXSvOr4Jbrcbdrudtc3Ly+OQhNbk3xBaKfLvqMSy4P39ffT09MDhcPB3YWEhuru7b13rgUAAQ0NDLK+zs1PJo6jZRCRerxeDg4M4OjqCyWRCWloaVlZWMDo6emsrZ2ZmMD8/j7W1NdW8JtamiYkJbG9vIzs7G319fWhra0NKSgpsNhsWFxdVa8P3k+Kbm5uYnp7mUq2rq1Otv5GYNi0sLGB2dhaJiYlobm7mU62oqAiVlZV8GJBSh4eHqriF7qezYWBggOu2oqIC5eXl0S2WBRwfH2NycpLjUVtbi4KCAmVNTU0NiouLcXp6iv7+fg7HTUk2MjLCIcrPz0dDQ0PEvIqYBFBNUzLQoVJaWsoWEvxePyS/yMdqe3s7srKysLOzwwqGg+K6tLTEOdHS0sJek8K8EuHq8fFxrK+vIycnhzeRMgc/f+Dt8ge8//oJbo8XGRkZaGpqYiXm5uY45jIorlNTUzzX2NjIcmSjIohlbZaXl2G1WpGcnIzW1lakp6fz+KxjA5+9a/j46xs2vu/zWElJCaqqqthDFO+DgwOu9+HhYb4CLRZLRFxDwXUs19bY2Bhvrq+vh9lsVhZZnpnxxvEKLwxPYDY9V8arq6vZwtXVVfT29rJLd3d3kZubyzJiQRf6QbVKhGSJDPLFS+NTfHn9DlqtoChJXtLpdOjo6OADhQ5/GiMZXV1d7LWYp5skSZLdbudL2efzSYFAQLotRFHkt8vlkmw2m2S1WiWn06maC8fW1ha/2WJZK7LgLpBrmKwrKyuLmIsFzZ2YopDfBaIo/iG+vLzEY0Ef7HSYWK61eLbYYtBSandVzR5ZTVddvJoCURT5iqQ8Ig6lA5FTnxbI2j0UIT1UhnSwqBp6mZR6a7r2HrrjvLq6Ymupp45o6EOL/ezsjC8J2nCfzpPCR/lDxoSHUPUX5jHxG0sHN3OvQ/SxAAAAAElFTkSuQmCC"/>
+<text x="82" y="118.0" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Alpha Vantage</text>
+<text x="82" y="136.0" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">Quarterly statements</text>
+<rect x="30" y="200" width="185" height="125" rx="8" fill="#ffffff" stroke="#4c74d9" stroke-width="1.5"/>
+<image x="44" y="248.5" width="28" height="28" href="data:image/png;base64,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"/>
+<text x="82" y="259.5" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Yahoo Finance</text>
+<text x="82" y="277.5" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">News, daily prices</text>
+<rect x="30" y="345" width="185" height="58" rx="8" fill="#ffffff" stroke="#4c74d9" stroke-width="1.5"/>
+<image x="44" y="360.0" width="28" height="28" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAYAAAA7MK6iAAAEQklEQVR4nO2XS2xUVRjHf+dxb9sZ+qIptmJaKqk8otEYFiaEla5JUMICE3YuMGDcdePCjTEYooZIJCZuXBjwkchCgy5E04jBnUgQCI+GR7EwdFrazty5955zzLlTpwzDwIQYWeBJJnfm3HPP//v/v+/7nzvCOed4CEM+DFA//gf+z4Z85IB1K4t8xwkhiNMK54snubEwxbKgm+G+UfraV9St+deArbVIKfm68CG/nP2W+bmI1CqcVJjUMrxmLTsee4PRznUYY1BKtQQs7mUgHtSS8u75LVw9PYWVIcZJLApjBQaJdRJCzZaN29nWtaMW6P2GbHbDR+832Hd5M9dOXwep7vJkNWZn4Iujn/Pz7I8tyy2b3fCSHbm5h3MnbiCkwOEQLG1ak0n4/FoQkk/+/AjjTMb6gYGdsxy/eJhAyQw0mxNLWal9ddUg/PrSZMSR2e/qpG6WSd0M+PfJ77l5vYxDLdJqslB4JRZBtOPQ+EHOPnceAzwfbuDFgU01cHFbGpoW1/vHtjMxcwqEJrVghcQ5RSIEwvk5hXG+wBRWCFIrMVmAmgSbzfugB9auYu/QW/S199YpUQO+sxX+is4QRxYhFUr4eYmWIUpoAhXy9m+vMXVzGisFVqhFYE87IMWR+Cz6DrCSnnWDfLl+f13F1zE+VNzFZPE6sdIUzjmM0iRGMG8FFRwlY4iNQnZ089Wm99g5vplontsYV4ETXMbeWYWVmiQxvLJhK7tHXm3McaF8iZ/GjyJlOwkhqZfMS+sUqQhJLCR4iTUuTLg4eYX8sg6i+QXfAw2pqrFxDqk1P8yMs5sl4JroOdVL31AenVMEOUmY0wT5ILuqvHcqAVLipCQWknXDo5TLpZbs3mGJZiNmSjONjNt1nteHDlLoKhDoAKkCtNIoFWZVWRQFuoLl2Ta9bf18fGqMqGiyYFqx/GRmgenKHD25nnpgn/Qz5V+5Vr5KkrZRxhAljrnU8OTy9azunmf/8bGMYaxSZksSoXwBiUVh7+1YoQoJVdDIuFC+zDcn91JKcllFRradyIVUnOKY+YPDI59ysPsAc4UYm2i88sbXpf/c1yYFajDHYL6/EbinbQWdQ13ElxIwbajOHMIGiIWAXlZz5dZZounKYiHdxlC0wNg51uRX1bVrrZ3SNEVrXfVdv4mASlrhVjyNFIJ3jm2lFAlSR/V08ubhBNb5lpEN7ZRmZuKBAmxHyGcbP2BgWX/NvWqMPei+S9s4cXKWYppn+JkX2PPEmxyYeJkbFxJi4Z3IL5d3MG7upp6p6pCMvbSLQV19YWiQOqqUKM5PkaIROuby3AQ6COjQebo6Y1JXBTaeoavaYyokxgSZgXj2SRZFSGwdNq8Y6H+c3St38pQeaTina1L7y5XKKS4UJjBJO0+vfJY+1Uvkyksn0X0q95/7/jTTQtOm27Lfd3s5qAO+8xBv9W3iQYZ45P47/Q0xxw0x8QOh5AAAAABJRU5ErkJggg=="/>
+<text x="82" y="371.0" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Finnhub</text>
+<text x="82" y="389.0" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">News: scheduled, live</text>
+<rect x="255" y="75" width="230" height="94" rx="8" fill="#e9f6f0" stroke="#2f8f6b" stroke-width="1.5"/>
+<text x="269" y="98" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Financial statements</text>
+<text x="269" y="117" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">quarterly · last 4 visible</text>
+<text x="269" y="135" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">public = quarter end + 60 days</text>
+<text x="269" y="153" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">no YoY after missing quarters</text>
+<rect x="255" y="192" width="230" height="76" rx="8" fill="#e9f6f0" stroke="#2f8f6b" stroke-width="1.5"/>
+<text x="269" y="215" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Daily prices</text>
+<text x="269" y="234" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">split-adjusted · ratios only</text>
+<text x="269" y="252" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">a bar counts after its close</text>
+<rect x="255" y="292" width="230" height="94" rx="8" fill="#e9f6f0" stroke="#2f8f6b" stroke-width="1.5"/>
+<text x="269" y="315" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">News</text>
+<text x="269" y="334" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">deduped · reprints grouped</text>
+<text x="269" y="352" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">publisher · market session</text>
+<text x="269" y="370" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">~146k articles</text>
+<polyline points="215,121 255,121" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="255,121 248,117 248,125" fill="#555b63"/>
+<polyline points="215,230 255,230" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="255,230 248,226 248,234" fill="#555b63"/>
+<polyline points="215,312 255,312" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="255,312 248,308 248,316" fill="#555b63"/>
+<polyline points="215,362 255,362" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="255,362 248,358 248,366" fill="#555b63"/>
+<rect x="30" y="430" width="185" height="112" rx="8" fill="#f3f4f6" stroke="#8a9099" stroke-width="1.5"/>
+<text x="44" y="453" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Terminal session</text>
+<text x="44" y="472" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">sluice</text>
+<text x="44" y="490" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">a ticker, then confirm</text>
+<text x="44" y="508" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">checks keys, history, news</text>
+<text x="44" y="526" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">live panel · $ spent so far</text>
+<polyline points="215,478 520,478" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="520,478 513,474 513,482" fill="#555b63"/>
+<text x="368" y="470" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#6b7280" text-anchor="middle">ticker · decided now</text>
+<rect x="520" y="40" width="620" height="455" rx="10" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5"/>
+<text x="536" y="66" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Multi-model council (LangGraph)</text>
+<text x="1124" y="66" font-family="Inter, sans-serif" font-size="11" font-weight="400" fill="#6b7280" text-anchor="end">decisions made now only · never backtested</text>
+<rect x="536" y="85" width="34" height="380" rx="6" fill="#f3f4f6" stroke="#8a9099" stroke-width="1.5"/>
+<text x="558" y="275" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle" transform="rotate(-90 558 275)">point-in-time · cut at decision time</text>
+<polyline points="485,121 536,121" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="536,121 529,117 529,125" fill="#555b63"/>
+<polyline points="485,230 536,230" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="536,230 529,226 529,234" fill="#555b63"/>
+<polyline points="485,330 536,330" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="536,330 529,326 529,334" fill="#555b63"/>
+<rect x="588" y="85" width="210" height="76" rx="8" fill="#f3f4f6" stroke="#8a9099" stroke-width="1.5"/>
+<text x="602" y="108" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Price bands</text>
+<text x="602" y="127" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">10-day excess return vs SPY</text>
+<text x="602" y="145" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">up · base · down, ±0.43 × scale</text>
+<polyline points="570,123 588,123" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="588,123 581,119 581,127" fill="#555b63"/>
+<rect x="588" y="175" width="210" height="290" rx="8" fill="#fafafa" stroke="#d0d4da" stroke-width="1.5"/>
+<text x="600" y="193" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">3 analysts in parallel · tools</text>
+<rect x="600" y="203" width="186" height="70" rx="8" fill="#fff4e8" stroke="#d9822b" stroke-width="1.5"/>
+<text x="614" y="226" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Fundamentals</text>
+<text x="614" y="245" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">get_fundamentals</text>
+<text x="614" y="263" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">deepseek-flash · ≤ 6 calls</text>
+<rect x="600" y="283" width="186" height="88" rx="8" fill="#fff4e8" stroke="#d9822b" stroke-width="1.5"/>
+<text x="614" y="306" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Market</text>
+<text x="614" y="325" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">get_indicators</text>
+<text x="614" y="343" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">get_price_history</text>
+<text x="614" y="361" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">deepseek-flash · ≤ 6 calls</text>
+<rect x="600" y="381" width="186" height="70" rx="8" fill="#fff4e8" stroke="#d9822b" stroke-width="1.5"/>
+<text x="614" y="404" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">News</text>
+<text x="614" y="423" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">search_news</text>
+<text x="614" y="441" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">deepseek-flash · ≤ 6 calls</text>
+<polyline points="570,238 600,238" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="600,238 593,234 593,242" fill="#555b63"/>
+<polyline points="570,327 600,327" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="600,327 593,323 593,331" fill="#555b63"/>
+<polyline points="570,416 600,416" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="600,416 593,412 593,420" fill="#555b63"/>
+<text x="866" y="218" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">members, blind to each other</text>
+<rect x="866" y="230" width="126" height="40" rx="8" fill="#e8f0fc" stroke="#3b6fd1" stroke-width="1.5"/>
+<text x="929" y="255" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle">Gemini</text>
+<rect x="866" y="280" width="126" height="40" rx="8" fill="#e8f0fc" stroke="#3b6fd1" stroke-width="1.5"/>
+<text x="929" y="305" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle">Qwen</text>
+<rect x="866" y="330" width="126" height="40" rx="8" fill="#f4e2d8" stroke="#8b3a1e" stroke-width="1.5"/>
+<text x="929" y="355" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle">DeepSeek v4-pro</text>
+<polyline points="798,123 840,123 840,350" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polyline points="798,320 840,320" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<text x="819" y="116" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#6b7280" text-anchor="middle">bands</text>
+<text x="819" y="313" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#6b7280" text-anchor="middle">reports</text>
+<polyline points="840,250 866,250" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="866,250 859,246 859,254" fill="#555b63"/>
+<polyline points="840,300 866,300" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="866,300 859,296 859,304" fill="#555b63"/>
+<polyline points="840,350 866,350" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="866,350 859,346 859,354" fill="#555b63"/>
+<text x="866" y="392" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">p(up, base, down)</text>
+<text x="866" y="408" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">+ cited drivers each</text>
+<polyline points="992,250 1006,250 1006,350 992,350" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polyline points="1006,300 1020,300" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="1020,300 1013,296 1013,304" fill="#555b63"/>
+<rect x="1020" y="262" width="104" height="76" rx="8" fill="#f3f4f6" stroke="#8a9099" stroke-width="1.5"/>
+<text x="1072.0" y="285" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Code pools</text>
+<text x="1072.0" y="304" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="middle">median</text>
+<text x="1072.0" y="322" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="middle">dispersion</text>
+<polyline points="1072,338 1072,362" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="1072,362 1068,355 1076,355" fill="#555b63"/>
+<rect x="1020" y="362" width="104" height="76" rx="8" fill="#fcece5" stroke="#d97757" stroke-width="1.5"/>
+<text x="1072.0" y="385" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Claude chair</text>
+<text x="1072.0" y="404" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="middle">rating +</text>
+<text x="1072.0" y="422" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="middle">disagreements</text>
+<text x="1124" y="484" font-family="Inter, sans-serif" font-size="11" font-weight="400" fill="#6b7280" text-anchor="end">every call cached · checkpointed</text>
+<rect x="1200" y="375" width="160" height="50" rx="25" fill="#ffffff" stroke="#2b2b2b" stroke-width="1.5"/>
+<text x="1280" y="396" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Rating +</text>
+<text x="1280" y="413" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">cited evidence</text>
+<polyline points="1124,400 1200,400" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="1200,400 1193,396 1193,404" fill="#555b63"/>
+<rect x="1180" y="220" width="200" height="112" rx="8" fill="#f3f4f6" stroke="#8a9099" stroke-width="1.5"/>
+<text x="1194" y="243" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Terminal report</text>
+<text x="1194" y="262" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">gaps · analysts' reports</text>
+<text x="1194" y="280" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">members' scenarios</text>
+<text x="1194" y="298" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">chair's rating, what to watch</text>
+<text x="1194" y="316" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">cost by model</text>
+<polyline points="1280,375 1280,332" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="1280,332 1276,339 1284,339" fill="#555b63"/>
+<rect x="1180" y="468" width="200" height="94" rx="8" fill="#e9f6f0" stroke="#2f8f6b" stroke-width="1.5"/>
+<text x="1194" y="491" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Saved</text>
+<text x="1194" y="510" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">sessions/&lt;run&gt;.json</text>
+<text x="1194" y="528" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="400" fill="#3d4450" text-anchor="start">council/archive.jsonl</text>
+<text x="1194" y="546" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">scored after 10 days</text>
+<polyline points="1280,425 1280,468" fill="none" stroke="#555b63" stroke-width="1.5"/>
+<polygon points="1280,468 1276,461 1284,461" fill="#555b63"/>
+<rect x="520" y="520" width="620" height="40" rx="6" fill="#fdf8dc" stroke="#2b2b2b" stroke-width="1.5"/>
+<text x="536" y="545" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">configs/</text>
+<text x="612" y="545" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#3d4450" text-anchor="start">council/v1 · pipeline/v3: one file per version · CURRENT pointer</text>
+<polyline points="830,520 830,495" fill="none" stroke="#555b63" stroke-width="1.5" stroke-dasharray="5 4"/>
+<polygon points="830,495 826,502 834,502" fill="#555b63"/>
+<rect x="30" y="610" width="14" height="12" rx="3" fill="#f3f4f6" stroke="#8a9099" stroke-width="1.2"/>
+<text x="51" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">plain code</text>
+<rect x="157.0" y="610" width="14" height="12" rx="3" fill="#e9f6f0" stroke="#2f8f6b" stroke-width="1.2"/>
+<text x="178.0" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">local store</text>
+<rect x="290.6" y="610" width="14" height="12" rx="3" fill="#fff4e8" stroke="#d9822b" stroke-width="1.2"/>
+<text x="311.6" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">deepseek-flash</text>
+<rect x="444.0" y="610" width="14" height="12" rx="3" fill="#f4e2d8" stroke="#8b3a1e" stroke-width="1.2"/>
+<text x="465.0" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">deepseek-v4-pro</text>
+<rect x="604.0" y="610" width="14" height="12" rx="3" fill="#e8f0fc" stroke="#3b6fd1" stroke-width="1.2"/>
+<text x="625.0" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">OpenRouter models</text>
+<rect x="777.2" y="610" width="14" height="12" rx="3" fill="#fcece5" stroke="#d97757" stroke-width="1.2"/>
+<text x="798.2" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="start">Claude</text>
+<text x="1380" y="620" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#6b7280" text-anchor="end">solid: data flow · dashed: configuration</text>
+</svg>

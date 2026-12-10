@@ -15,16 +15,10 @@ nothing here is financial advice.
 
 ## How a run works
 
-```
-sluice ── ticker ── confirm
-   │
-   ├─ price bands      code: the stock's 10-day excess returns over SPY → up / base / down
-   ├─ gather data      ad hoc: the ticker's news now, its statements if none are stored
-   ├─ analysts         market, news, fundamentals, side by side, each in its own tool loop
-   ├─ members          Gemini, Qwen, DeepSeek, each on its own: a probability per scenario
-   ├─ pool             code: per-scenario median, how far apart the members are
-   └─ chair            Claude, seeing members only as A, B, C: rating, consensus, what to watch
-```
+![sluice council: sources, point-in-time stores, the price bands, three tool-using analysts, three members weighing scenarios, code pooling, a Claude chair, and what a run leaves](assets/council.svg)
+
+The diagram is plain SVG (`assets/council.svg`), drawn in the style of `main`'s
+architecture diagram.
 
 - **Bands.** The scenarios are the stock's excess return over SPY from the next
   open to ten trading days later landing above, inside or below ±0.43 × a robust
