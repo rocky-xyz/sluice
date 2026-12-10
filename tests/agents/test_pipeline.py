@@ -410,7 +410,7 @@ def test_indicators_written_in_another_order_select_the_same():
     ({"prices.indicators": ("rsi_14", "rsi_14")}, "more than once"),
     ({"prices.indicators": ("rsi_14", "sma_7")}, "sma_7"),
     ({"analysts": ("news",), "prices.indicators": ("rsi_14",)}, "market analyst is not chosen"),
-    ({"analysts": ("market",), "news.weighted": True}, "news analyst is not chosen"),
+    ({"news.weighted": True}, "news.weighted"),  # weighted news is gone (docs/specs/14)
     ({"analysts": ("market", "news"), "tools": {}}, "[tools]"),
     ({"prices.indicators": ("rsi_14",), "tools": {}}, "[tools]"),
 ])  # fmt: skip

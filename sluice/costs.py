@@ -1,9 +1,8 @@
 """What one command spent, in dollars (docs/specs/12, task 13.3).
 
 Only calls made by this command count: a `Tally` hears every answer the LLM
-and Jev caches hand out (sluice.agents.events) and keeps the cached ones
-apart, so a batch that resumes, or a run already in its checkpoint, adds
-nothing it did not pay for now.
+cache hands out (sluice.agents.events) and keeps the cached ones apart, so a
+run already in its checkpoint adds nothing it did not pay for now.
 
 DeepSeek charges by the hour in Beijing: list price on weekdays 9:00-12:00 and
 14:00-18:00, half price otherwise. China's public holidays are off-peak too
@@ -21,7 +20,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sluice.agents.events import Event, JevCalled, LLMCalled
+from sluice.agents.events import Event, LLMCalled
 
 BEIJING = ZoneInfo("Asia/Shanghai")
 # Dollars per million tokens (input, output) at peak hours, from DeepSeek's price list on
@@ -37,8 +36,6 @@ FLAT_PRICES = {
     "openrouter:qwen/qwen4-max": (1.425, 4.275),
 }
 PEAK_HOURS = ((time(9), time(12)), (time(14), time(18)))  # Beijing, Monday to Friday
-# Jev bills input tokens only: 132.6M of them cost $5.57 in the full scoring (ADR 018).
-JEV_PER_MILLION = 5.57 / 132.6
 
 
 def is_peak(moment: datetime) -> bool:
@@ -86,27 +83,23 @@ class Usage:
 class Tally:
     """Calls and tokens of one command, from the cache events of any thread.
 
-    Pass it as the `on_event` of `CachedLLM` and `CachedJev`; read it with `snapshot`.
+    Pass it as the `on_event` of `CachedLLM`; read it with `snapshot`.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._llm: dict[str, Usage] = {}
-        self._jev = Usage()
 
     def __call__(self, event: Event) -> None:
         with self._lock:
             if isinstance(event, LLMCalled):
                 usage = self._llm.setdefault(event.model, Usage())
                 usage.add(event.input_tokens, event.output_tokens, event.cached)
-            elif isinstance(event, JevCalled):
-                self._jev.add(event.input_tokens, event.output_tokens, event.cached)
 
-    def snapshot(self) -> tuple[dict[str, Usage], Usage]:
-        """Copies: per LLM model, and Jev."""
+    def snapshot(self) -> dict[str, Usage]:
+        """Copies, per LLM model."""
         with self._lock:
-            llm = {model: Usage(**vars(u)) for model, u in sorted(self._llm.items())}
-            return llm, Usage(**vars(self._jev))
+            return {model: Usage(**vars(u)) for model, u in sorted(self._llm.items())}
 
 
 @dataclass(frozen=True)
@@ -129,7 +122,7 @@ class Spend:
 
 def spend(tally: Tally, start: datetime, end: datetime) -> Spend:
     """Dollars for the calls made between `start` and `end`, DeepSeek by the hour, the rest flat."""
-    llm, jev = tally.snapshot()
+    llm = tally.snapshot()
 
     def dollars(prices: dict[str, tuple[float, float]]) -> float:
         return sum(
@@ -139,7 +132,7 @@ def spend(tally: Tally, start: datetime, end: datetime) -> Spend:
         )
 
     peak = dollars(PEAK_PRICES)
-    flat = jev.new_in * JEV_PER_MILLION / 1_000_000 + dollars(FLAT_PRICES)
+    flat = dollars(FLAT_PRICES)
     unpriced = tuple(
         m for m, u in llm.items() if m not in PEAK_PRICES and m not in FLAT_PRICES and u.new_calls
     )

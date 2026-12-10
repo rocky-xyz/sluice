@@ -4,7 +4,7 @@ Nodes report themselves: a node wrapped by `reporting` says when it starts and
 when it finishes, from the thread it runs on, so a parallel analyst that is
 done shows as done at once. (LangGraph's own streaming holds back a finished
 parallel node until the one on the main thread is done too; measured before
-task 13.2.) The LLM and Jev caches report every answer they hand out.
+task 13.2.) The LLM cache reports every answer it hands out.
 
 Events are for display only: they are not part of the state and change no
 cache key. A callback that raises is logged and ignored, so a display fault
@@ -42,14 +42,7 @@ class LLMCalled:
     tools: tuple[str, ...] = ()  # the tools the answer asks for (tool mode)
 
 
-@dataclass(frozen=True)
-class JevCalled:
-    input_tokens: int
-    output_tokens: int
-    cached: bool
-
-
-Event = NodeStarted | NodeFinished | LLMCalled | JevCalled
+Event = NodeStarted | NodeFinished | LLMCalled
 OnEvent = Callable[[Event], None]
 
 # The node running on this thread, so that an LLM call can say who made it.

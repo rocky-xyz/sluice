@@ -59,12 +59,6 @@ def inputs_section(state: PipelineState) -> list[RenderableType]:
         table.add_row("Price indicators", f"{len(inputs.prices)}{as_of}")
         table.add_row("News items", str(len(inputs.news)))
         table.add_row("Fundamental figures", str(len(inputs.fundamentals)))
-        for signal in inputs.signals:
-            table.add_row(
-                signal.ref,
-                f"{signal.value:+.2e} over {signal.n_items} scored items "
-                f"(weights as of {signal.weights_as_of:%Y-%m-%d})",
-            )
         for gap in inputs.gaps:
             table.add_row(Text(f"Gap in {gap.kind}", style="yellow"), gap.reason)
     return [_section("I. Inputs", "cyan"), Panel(table, border_style="blue")]

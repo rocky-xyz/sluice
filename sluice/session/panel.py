@@ -23,7 +23,7 @@ from rich.text import Text
 from sluice.agents import council as council_graph
 from sluice.agents import roles
 from sluice.agents.config import CouncilConfig, PipelineConfig
-from sluice.agents.events import Event, JevCalled, LLMCalled, NodeFinished, NodeStarted
+from sluice.agents.events import Event, LLMCalled, NodeFinished, NodeStarted
 from sluice.agents.graph import FOLLOWUP
 from sluice.costs import Tally, spend
 
@@ -333,7 +333,7 @@ class Board:
         return Panel(Text(_excerpt(text, 8)), title=f"Latest: {heading}", border_style="blue")
 
     def _footer(self, now: float) -> Group:
-        llm, jev = self.tally.snapshot()
+        llm = self.tally.snapshot()
         new = sum(u.new_calls for u in llm.values())
         cached = sum(u.cached_calls for u in llm.values())
         tokens_in = sum(u.all_in for u in llm.values())
@@ -342,7 +342,6 @@ class Board:
         usage = [
             f"LLM calls {new + cached} ({new} new, {cached} cached)",
             f"tokens {_tokens(tokens_in)} in / {_tokens(tokens_out)} out",
-            f"Jev {jev.new_calls} new",
         ]
         lines = [
             Text(" · ".join(usage)),
@@ -370,6 +369,4 @@ class Board:
                 f"{self._wall():%H:%M:%S}   {model_name(event.model)}: {event.input_tokens:,} in, "
                 f"{event.output_tokens:,} out{cached}"
             )
-        if isinstance(event, JevCalled) and not event.cached:
-            return f"{self._wall():%H:%M:%S}   Jev scored one item"
         return None

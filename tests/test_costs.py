@@ -3,11 +3,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sluice.agents.events import JevCalled, LLMCalled, NodeStarted
+from sluice.agents.events import LLMCalled, NodeStarted
 from sluice.costs import (
     BEIJING,
     FLAT_PRICES,
-    JEV_PER_MILLION,
     Spend,
     Tally,
     Usage,
@@ -66,13 +65,6 @@ def test_only_calls_made_now_are_paid_for_at_the_hour_they_ran():
     assert across.share == pytest.approx(0.5)
 
 
-def test_jev_bills_new_input_tokens_at_one_rate_whatever_the_hour():
-    t = tally(JevCalled(1_000_000, 50, cached=False), JevCalled(5_000_000, 0, cached=True))
-    assert spend(t, beijing(30, 10), beijing(30, 10)).high == pytest.approx(JEV_PER_MILLION)
-    assert spend(t, beijing(31, 10), beijing(31, 10)).low == pytest.approx(JEV_PER_MILLION)
-    assert JEV_PER_MILLION == pytest.approx(0.042, abs=0.001)
-
-
 def test_claude_and_openrouter_models_cost_the_same_at_any_hour():
     t = tally(
         LLMCalled("chair", "claude-opus-5-5", 1_000_000, 100_000, cached=False),
@@ -103,9 +95,7 @@ def test_a_model_without_a_price_is_named_not_guessed():
 
 def test_the_tally_keeps_cached_calls_apart_and_ignores_other_events():
     t = tally(flash(100, 20), flash(300, 40, cached=True), NodeStarted("bull"))
-    llm, jev = t.snapshot()
-    assert llm == {"deepseek-flash": Usage(1, 1, 100, 20, 400, 60)}
-    assert jev == Usage()
+    assert t.snapshot() == {"deepseek-flash": Usage(1, 1, 100, 20, 400, 60)}
 
 
 def test_the_tally_loses_nothing_across_threads():
@@ -117,14 +107,14 @@ def test_the_tally_loses_nothing_across_threads():
         w.start()
     for w in workers:
         w.join()
-    assert t.snapshot()[0]["deepseek-flash"].new_calls == 8000
+    assert t.snapshot()["deepseek-flash"].new_calls == 8000
 
 
 def test_the_snapshot_is_a_copy():
     t = tally(flash(1, 1))
-    llm, _ = t.snapshot()
+    llm = t.snapshot()
     llm["deepseek-flash"].new_calls = 99
-    assert t.snapshot()[0]["deepseek-flash"].new_calls == 1
+    assert t.snapshot()["deepseek-flash"].new_calls == 1
 
 
 @pytest.mark.parametrize("result, text", [

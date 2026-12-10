@@ -25,7 +25,7 @@ def test_a_small_terminal_gets_a_line_per_event(stocked, tmp_path):  # noqa: F81
     text = console.export_text()
     assert "Gather data started" in text and "Research manager done" in text
     assert all(step.status == "done" for step in b.steps)
-    assert b.tally.snapshot()[0]["deepseek-fast"].new_calls == 3
+    assert b.tally.snapshot()["deepseek-fast"].new_calls == 3
 
 
 def test_a_finished_run_is_shown_from_its_checkpoint(stocked, tmp_path):  # noqa: F811
@@ -38,7 +38,7 @@ def test_a_finished_run_is_shown_from_its_checkpoint(stocked, tmp_path):  # noqa
     session.execute(graph, CONFIG, "NVDA", CLOSE, "backtest", again, console, live=False)
     assert "Finished before" in console.export_text()
     assert all(step.stored for step in again.steps)
-    assert again.tally.snapshot() == ({}, again.tally.snapshot()[1])  # nothing asked
+    assert again.tally.snapshot() == {}  # nothing asked
 
 
 def test_the_live_panel_is_the_board_itself():

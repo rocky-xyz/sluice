@@ -46,37 +46,6 @@ def main(
     _session()
 
 
-@contextmanager
-def _weighting(config, cache, on_event=None) -> Iterator:
-    """Scores, Jev and weight tables for a config that weights news; None when it does not.
-
-    `on_event` hears every Jev answer (a cost tally)."""
-    import os
-
-    if not config.news.weighted:
-        yield None
-        return
-    from sluice.agents.prefetch import Weighting
-    from sluice.news.weight_tables import DEFAULT_ROOT, load_all
-    from sluice.scoring.client import ENV_KEY, CachedJev, JevClient
-    from sluice.scoring.config import load_scoring_config
-    from sluice.scoring.store import ScoreStore
-
-    key = os.environ.get(ENV_KEY, "").strip()
-    if not key:
-        reason = f"config {config.version} weights news"
-        typer.echo(f"{ENV_KEY} is not set (put it in .env): {reason}.", err=True)
-        raise typer.Exit(code=2)
-    scoring = load_scoring_config(config.news.scoring_config)
-    with ScoreStore() as scores:
-        yield Weighting(
-            scores=scores,
-            tables=load_all(DEFAULT_ROOT, scoring.version),
-            scoring=scoring,
-            jev=CachedJev(cache, JevClient(key), on_event=on_event),
-        )
-
-
 def _session() -> None:
     """The welcome page, the questions, the live panel and the report (docs/specs/12, 14)."""
     import os
@@ -176,7 +145,6 @@ def _session_deps(config, client, on_event) -> Iterator:
         NewsStore(Path("data/news.db")) as store,
         PriceStore(fetch=fetch_bars) as prices,
         CallCache() as cache,
-        _weighting(config, cache, on_event) as weighting,
     ):
 
         def collect_news(symbol: str, decision_time: datetime) -> list[str]:
@@ -193,7 +161,7 @@ def _session_deps(config, client, on_event) -> Iterator:
         llm = CachedLLM(cache, client, on_event=on_event)
         yield Deps(
             store, prices, statements, llm, config, collect_news, fetch_statements,
-            weighting, on_event=on_event,
+            on_event=on_event,
         )  # fmt: skip
 
 
@@ -322,183 +290,3 @@ def news_import(
             for folder, result in import_directory(directory, store):
                 console.print(describe(folder, result))
         console.print(f"{store.rebuild_clusters()} articles are reprints of an earlier one")
-
-
-@news_app.command("resolve-links")
-def news_resolve_links(
-    raw_dir: Annotated[
-        Path, typer.Option("--raw-dir", help="Raw JSONL archive holding the Finnhub items.")
-    ] = Path("data/raw"),
-    limit: Annotated[
-        int | None, typer.Option("--limit", help="Follow at most this many links.")
-    ] = None,
-) -> None:
-    """Record where Finnhub's article links lead. Interrupt and rerun freely: it resumes."""
-    from rich.progress import Progress
-
-    from sluice.news.finnhub_links import resolve_links
-
-    with Progress() as bar:
-        task = bar.add_task("links", total=None)
-        result = resolve_links(
-            raw_dir,
-            limit=limit,
-            on_step=lambda done, total: bar.update(task, completed=done, total=total),
-        )
-    Console().print(
-        f"pending {result.pending}, resolved {result.resolved}, dead {result.dead}, "
-        f"failed {result.failed}"
-    )
-    if result.aborted:
-        typer.echo(f"Stopped: {result.aborted}. Rerun to continue.", err=True)
-        raise typer.Exit(code=1)
-
-
-@news_app.command("resolve-publishers")
-def news_resolve_publishers(
-    db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = Path("data/news.db"),
-    raw_dir: Annotated[
-        Path,
-        typer.Option("--raw-dir", help="Raw archive the attempt log is kept in; import reads it."),
-    ] = Path("data/raw"),
-    limit: Annotated[
-        int | None, typer.Option("--limit", help="Fetch at most this many pages.")
-    ] = None,
-    workers: Annotated[int, typer.Option("--workers", help="Pages fetched at a time.")] = 1,
-) -> None:
-    """Read Yahoo-hosted articles' own pages for their true publisher. Resumable."""
-    from rich.progress import Progress
-
-    from sluice.news.store import NewsStore
-    from sluice.news.yahoo_publishers import resolve_publishers
-
-    with NewsStore(db) as store:
-        candidates = store.missing_publisher_urls("finnhub")
-        with Progress() as bar:
-            task = bar.add_task("pages", total=None)
-            result = resolve_publishers(
-                store,
-                candidates,
-                raw_dir,
-                limit=limit,
-                workers=workers,
-                on_step=lambda done, total: bar.update(task, completed=done, total=total),
-            )
-    Console().print(
-        f"pending {result.pending}, found {result.found}, no provider {result.no_provider}, "
-        f"dead {result.dead}, failed {result.failed}"
-    )
-    if result.aborted:
-        typer.echo(f"Stopped: {result.aborted}. Rerun to continue.", err=True)
-        raise typer.Exit(code=1)
-
-
-@news_app.command("fit-weights")
-def news_fit_weights(
-    start: Annotated[
-        str, typer.Option("--from", help="First month to fit, YYYY-MM-DD (its month counts).")
-    ] = "2025-10-01",
-    scoring_config: Annotated[
-        str, typer.Option("--scoring-config", help="Jev scoring config the weights are fitted on.")
-    ] = "v1",
-    db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = Path("data/news.db"),
-    scores_db: Annotated[
-        Path, typer.Option("--scores-db", help="SQLite score store.")
-    ] = Path("data/local/scores.db"),
-    out_dir: Annotated[
-        Path, typer.Option("--out-dir", help="Where the monthly tables are saved.")
-    ] = Path("data/local/news_weights"),
-    refresh: Annotated[
-        bool, typer.Option("--refresh", help="Refit months already saved, too.")
-    ] = False,
-) -> None:
-    """Fit and save one weight table per month start. Saved months are kept as they are."""
-    from datetime import UTC, date, datetime
-
-    from sluice.news.store import NewsStore
-    from sluice.news.walkforward import monthly_cutoffs, walk_forward_fit
-    from sluice.news.weight_tables import fit_missing
-    from sluice.prices.store import PriceStore
-    from sluice.prices.yahoo import fetch_bars
-    from sluice.scoring.store import ScoreStore
-
-    first = datetime.combine(date.fromisoformat(start), datetime.min.time(), tzinfo=UTC)
-    cutoffs = monthly_cutoffs(first, datetime.now(UTC))
-    with (
-        NewsStore(db) as news,
-        ScoreStore(scores_db) as scores,
-        PriceStore(fetch=fetch_bars) as prices,
-    ):
-        result = fit_missing(
-            cutoffs,
-            out_dir,
-            scoring_config,
-            lambda todo: walk_forward_fit(
-                news, scores, prices, list(COMPANIES), todo, config_version=scoring_config
-            ),
-            refresh=refresh,
-        )
-
-    def days(moments: list[datetime]) -> str:
-        return ", ".join(f"{m:%Y-%m-%d}" for m in moments) or "-"
-
-    console = Console()
-    console.print(f"written: {days(result.written)}")
-    console.print(f"kept: {days(result.kept)}")
-    console.print(f"too few rows: {days(result.too_few)}")
-
-
-@news_app.command("backfill")
-def news_backfill(
-    start: Annotated[
-        str | None, typer.Option("--from", help="First day, YYYY-MM-DD. Default: one year ago.")
-    ] = None,
-    end: Annotated[
-        str | None, typer.Option("--to", help="Last day, YYYY-MM-DD. Default: yesterday (UTC).")
-    ] = None,
-    tickers: Annotated[
-        str, typer.Option("--tickers", help="Comma-separated tickers to backfill.")
-    ] = ",".join(UNIVERSE),
-    raw_dir: Annotated[
-        Path, typer.Option("--raw-dir", help="Where raw items are archived as JSONL.")
-    ] = Path("data/raw"),
-    progress: Annotated[
-        Path, typer.Option("--progress", help="Record of finished (ticker, day) pairs.")
-    ] = Path("data/backfill/finnhub.jsonl"),
-) -> None:
-    """Archive a year of Finnhub company news. Interrupt and rerun freely: it resumes."""
-    import os
-    from datetime import UTC, date, datetime, timedelta
-
-    from rich.progress import Progress
-
-    from sluice.news.finnhub import Client, backfill
-
-    token = os.environ.get("FINNHUB_API_KEY", "").strip()
-    if not token:
-        typer.echo("FINNHUB_API_KEY is not set (put it in .env).", err=True)
-        raise typer.Exit(code=2)
-    today = datetime.now(UTC).date()
-    first = date.fromisoformat(start) if start else today - timedelta(days=365)
-    last = date.fromisoformat(end) if end else today - timedelta(days=1)
-
-    with Progress() as bar:
-        task = bar.add_task(f"{first} .. {last}", total=None)
-        result = backfill(
-            [t for t in tickers.split(",") if t.strip()],
-            first,
-            last,
-            Client(token).company_news,
-            raw_dir,
-            progress,
-            on_step=lambda done, total: bar.update(task, completed=done, total=total),
-        )
-    Console().print(
-        f"requested {result.requested}, already done {result.already_done}, "
-        f"items {result.items}, newly archived {result.archived}, "
-        f"capped days {result.capped}, failed {result.failed}"
-    )
-    if result.aborted:
-        typer.echo(f"Stopped: {result.aborted}. Rerun to continue.", err=True)
-    if result.aborted or result.failed:
-        raise typer.Exit(code=1)

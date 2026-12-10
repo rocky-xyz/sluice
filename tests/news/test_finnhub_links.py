@@ -2,15 +2,9 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-import requests
 
 from sluice.news.finnhub import archive, import_archive, parse_item
-from sluice.news.finnhub_links import (
-    RATE_LIMIT_WAITS,
-    load_links,
-    pending_links,
-    resolve_links,
-)
+from sluice.news.finnhub_links import LINKS, load_links
 from sluice.news.publishers import publisher_for
 from sluice.news.store import NewsStore
 
@@ -33,9 +27,14 @@ def item(n: int, source: str = "Yahoo", **overrides) -> dict:
     return raw
 
 
-def run(raw_dir, resolve, **kwargs):
-    kwargs.setdefault("sleep", lambda seconds: None)
-    return resolve_links(raw_dir, resolve, now=lambda: FETCHED, **kwargs)
+def followed(raw_dir, links: dict[int, str | None]) -> None:
+    """Links as `sluice news resolve-links` recorded them on `main`."""
+    path = raw_dir / LINKS / "2026-01-11.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(
+        json.dumps({"id": n, "status": 302 if to else 404, "location": to, "at": "2026-10-13"}) + "\n"
+        for n, to in links.items()
+    ))  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -67,69 +66,10 @@ def test_aggregated_item_takes_its_publisher_from_where_its_link_leads():
     assert parse_item(item(1, "Benzinga"), "NVDA", FETCHED, FOOL).publisher == "Benzinga"
 
 
-def test_only_aggregated_items_are_pending_and_each_once(tmp_path):
-    archive(tmp_path, "NVDA", FETCHED, [item(1), item(2, "Benzinga"), item(3, url="")])
-    archive(tmp_path, "AMD", FETCHED, [item(1), item(4)])
-    assert [raw["id"] for raw in pending_links(tmp_path)] == [1, 4]
-
-
-def test_links_are_followed_recorded_and_not_followed_again(tmp_path):
-    archive(tmp_path, "NVDA", FETCHED, [item(1), item(2), item(3)])
-    asked = []
-
-    def resolve(url: str):
-        asked.append(url)
-        return {"1": (302, FOOL), "2": (302, YAHOO), "3": (404, None)}[url[-1]]
-
-    result = run(tmp_path, resolve)
-    assert (result.pending, result.resolved, result.dead, result.failed) == (3, 2, 1, 0)
-    assert load_links(tmp_path) == {1: FOOL, 2: YAHOO, 3: None}
-    line = (tmp_path / "finnhub_links" / "2026-01-11.jsonl").read_text().splitlines()[0]
-    assert json.loads(line) == {"id": 1, "status": 302, "location": FOOL, "at": FETCHED.isoformat()}
-
-    asked.clear()
-    assert run(tmp_path, resolve).pending == 0
-    assert asked == []
-
-
-def test_unanswered_links_are_tried_again_next_time(tmp_path):
-    archive(tmp_path, "NVDA", FETCHED, [item(1), item(2)])
-
-    def flaky(url: str):
-        if url.endswith("1"):
-            raise requests.ConnectionError("offline")
-        return 302, FOOL
-
-    result = run(tmp_path, flaky)
-    assert (result.resolved, result.failed) == (1, 1)
-    assert [raw["id"] for raw in pending_links(tmp_path)] == [1]
-
-
-def test_rate_limit_pauses_then_continues(tmp_path):
-    archive(tmp_path, "NVDA", FETCHED, [item(1)])
-    answers = iter([(429, None), (429, None), (302, FOOL)])
-    slept = []
-    result = run(tmp_path, lambda url: next(answers), sleep=slept.append)
-    assert result.resolved == 1
-    assert slept == list(RATE_LIMIT_WAITS[:2])
-
-
-def test_persistent_rate_limit_stops_the_run_and_keeps_what_was_done(tmp_path):
-    archive(tmp_path, "NVDA", FETCHED, [item(n) for n in range(1, 6)])
-
-    def resolve(url: str):
-        return (302, FOOL) if int(url.rsplit("=", 1)[1]) <= 3 else (429, None)
-
-    result = run(tmp_path, resolve)
-    assert result.aborted
-    assert result.resolved == 3
-    assert [raw["id"] for raw in pending_links(tmp_path)] == [4, 5]
-
-
-def test_limit_caps_one_run(tmp_path):
-    archive(tmp_path, "NVDA", FETCHED, [item(n) for n in range(1, 6)])
-    assert run(tmp_path, lambda url: (302, FOOL), limit=2).resolved == 2
-    assert len(pending_links(tmp_path)) == 3
+def test_the_recorded_links_are_read_back(tmp_path):
+    assert load_links(tmp_path) == {}
+    followed(tmp_path, {1: FOOL, 2: None})
+    assert load_links(tmp_path) == {1: FOOL, 2: None}
 
 
 def test_import_fills_in_publishers_once_links_are_followed(tmp_path):
@@ -139,7 +79,7 @@ def test_import_fills_in_publishers_once_links_are_followed(tmp_path):
         import_archive(raw_dir, store)
         assert {r.publisher for r in store.query("NVDA", before=LATER)} == {None}
 
-        run(raw_dir, lambda url: (302, FOOL) if url.endswith("1") else (302, YAHOO))
+        followed(raw_dir, {1: FOOL, 2: YAHOO})
         again = import_archive(raw_dir, store)
         assert (again.inserted, again.skipped) == (0, 2)  # same articles, no duplicates
         rows = {r.title: r.publisher for r in store.query("NVDA", before=LATER)}

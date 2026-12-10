@@ -30,11 +30,6 @@ class NewsConfig(BaseModel):
 
     lookback_days: int = Field(gt=0)
     max_items: int = Field(gt=0)
-    # Weighted news (docs/specs/07-agent-pipeline.md, task 5.1). Off by default, so a
-    # config file written before it means what it always meant.
-    weighted: bool = False
-    min_relevance: float = Field(default=0.5, ge=0, le=1)  # Jev relevance below it is left out
-    scoring_config: str = "v1"  # whose scores and weight tables are used
 
 
 class PricesConfig(BaseModel):
@@ -131,8 +126,6 @@ class PipelineConfig(BaseModel):
         chosen = self.selected_analysts
         if self.prices.indicators is not None and "market" not in chosen:
             raise ValueError("[prices] indicators is set but the market analyst is not chosen")
-        if self.news.weighted and "news" not in chosen:
-            raise ValueError("[news] weighted is on but the news analyst is not chosen")
         if self.tools is not None and (
             chosen != ANALYST_KEYS or self.prices.indicators is not None
         ):

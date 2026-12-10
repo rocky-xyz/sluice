@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from rich.console import Console
 
-from sluice.agents.events import JevCalled, LLMCalled, NodeFinished, NodeStarted
+from sluice.agents.events import LLMCalled, NodeFinished, NodeStarted
 from sluice.agents.state import Decision, Evidence, Gap, Inputs, Meta, Report, Turn
 from sluice.costs import Tally
 from sluice.session.panel import Board, planned_steps
@@ -123,13 +123,11 @@ def test_calls_are_listed_and_counted():
     b, _ = board()
     b(LLMCalled("news_analyst", "deepseek-flash", 4100, 700, cached=False, tools=("get_news",)))
     b(LLMCalled("bull", "deepseek-flash", 2000, 300, cached=True))
-    b(JevCalled(500, 0, cached=False))
     assert [(c.node, c.cached, c.tools) for c in b.calls] == [
         ("news_analyst", False, ("get_news",)), ("bull", True, ()),
     ]  # fmt: skip
-    llm, jev = b.tally.snapshot()
+    llm = b.tally.snapshot()
     assert (llm["deepseek-flash"].new_calls, llm["deepseek-flash"].cached_calls) == (1, 1)
-    assert jev.new_calls == 1
 
 
 def test_a_stored_state_marks_what_is_already_done():
@@ -177,7 +175,6 @@ def test_lines_for_a_small_terminal():
         "12:00:00   pro: 1,200 in, 30 out, cached"
     )
     assert b.line(NodeStarted("analysts_done")) is None
-    assert b.line(JevCalled(1, 0, cached=True)) is None
 
 
 def test_events_from_many_threads_are_all_kept():
@@ -194,4 +191,4 @@ def test_events_from_many_threads_are_all_kept():
         w.start()
     for w in workers:
         w.join()
-    assert b.tally.snapshot()[0]["deepseek-flash"].new_calls == 2000
+    assert b.tally.snapshot()["deepseek-flash"].new_calls == 2000

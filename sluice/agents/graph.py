@@ -13,7 +13,7 @@ from langgraph.graph.state import CompiledStateGraph
 from sluice.agents import events, loop, roles
 from sluice.agents.config import PipelineConfig
 from sluice.agents.llm import CachedLLM
-from sluice.agents.prefetch import Weighting, prefetch
+from sluice.agents.prefetch import prefetch
 from sluice.agents.state import (
     STATE_MODELS,
     Gap,
@@ -43,7 +43,6 @@ class Deps:
     `collect_news` takes the ticker and the decision time and returns one
     reason per source it could not collect from (docs/specs/15);
     `fetch_statements` returns the reason it could not fetch, if any.
-    `weighting` is only used, and then needed, when the config weights news.
     """
 
     store: NewsStore
@@ -53,7 +52,6 @@ class Deps:
     config: PipelineConfig
     collect_news: Callable[[str, datetime], list[str]] | None = None
     fetch_statements: Callable[[str], str | None] | None = None
-    weighting: Weighting | None = None
     on_event: events.OnEvent | None = None  # nodes report start and finish (docs/specs/12)
 
 
@@ -103,7 +101,6 @@ def prefetch_node(deps: Deps) -> Node:
             meta.ticker,
             meta.decision_time,
             deps.config,
-            deps.weighting,
         )
         return {"inputs": inputs.model_copy(update={"gaps": [*failures, *inputs.gaps]})}
 

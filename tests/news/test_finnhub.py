@@ -1,18 +1,13 @@
-import json
 from datetime import UTC, date, datetime
 
 import pytest
-import requests
 
 from sluice.news.finnhub import (
-    CAP,
-    MAX_CONSECUTIVE_FAILURES,
     MIN_INTERVAL,
     RATE_LIMIT_WAITS,
     Client,
     FinnhubError,
     archive,
-    backfill,
     collect,
     import_archive,
     parse_item,
@@ -199,88 +194,6 @@ def test_same_article_under_two_tickers_is_stored_once(store, tmp_path):
     (row,) = store.query("AMD", before=LATER)
     assert row.tickers == ["AMD", "NVDA"]
     assert row.published_at == JAN_11
-
-
-def run_backfill(tmp_path, fetch, tickers=("NVDA", "KO"), start=date(2026, 1, 10), **kwargs):
-    return backfill(
-        tickers,
-        start,
-        date(2026, 1, 11),
-        fetch,
-        tmp_path / "raw",
-        tmp_path / "backfill" / "finnhub.jsonl",
-        now=lambda: FETCHED,
-        **kwargs,
-    )
-
-
-def test_backfill_asks_for_each_ticker_and_day_oldest_first(tmp_path):
-    asked = []
-
-    def fetch(ticker: str, day: date) -> list[dict]:
-        asked.append((ticker, day.isoformat()))
-        return [item(len(asked))]
-
-    steps = []
-    result = run_backfill(tmp_path, fetch, on_step=lambda done, total: steps.append((done, total)))
-
-    assert asked == [
-        ("NVDA", "2026-01-10"),
-        ("KO", "2026-01-10"),
-        ("NVDA", "2026-01-11"),
-        ("KO", "2026-01-11"),
-    ]
-    assert (result.requested, result.items, result.archived, result.failed) == (4, 4, 4, 0)
-    assert steps == [(1, 4), (2, 4), (3, 4), (4, 4)]
-    lines = (tmp_path / "backfill" / "finnhub.jsonl").read_text().splitlines()
-    assert json.loads(lines[0]) == {
-        "ticker": "NVDA",
-        "day": "2026-01-10",
-        "items": 1,
-        "capped": False,
-        "fetched_at": FETCHED.isoformat(),
-    }
-
-
-def test_backfill_resumes_without_repeating_finished_pairs(tmp_path):
-    asked = []
-
-    def flaky(ticker: str, day: date) -> list[dict]:
-        if (ticker, day.day) == ("KO", 10):
-            raise FinnhubError("HTTP 500")
-        asked.append((ticker, day.day))
-        return []
-
-    first = run_backfill(tmp_path, flaky)
-    assert (first.requested, first.failed, first.aborted) == (3, 1, None)
-
-    asked.clear()
-    second = run_backfill(tmp_path, lambda ticker, day: asked.append((ticker, day.day)) or [])
-    assert asked == [("KO", 10)]
-    assert (second.requested, second.already_done) == (1, 3)
-
-
-def test_backfill_stops_after_failures_in_a_row(tmp_path):
-    def down(ticker: str, day: date) -> list[dict]:
-        raise requests.ConnectionError("offline")
-
-    result = run_backfill(tmp_path, down, start=date(2026, 1, 1))
-    assert result.failed == MAX_CONSECUTIVE_FAILURES
-    assert "offline" in result.aborted
-    assert result.requested == 0
-
-
-def test_backfill_flags_days_that_hit_the_cap(tmp_path):
-    def fetch(ticker: str, day: date) -> list[dict]:
-        return [item(n) for n in range(CAP if ticker == "NVDA" else CAP - 1)]
-
-    result = run_backfill(tmp_path, fetch, start=date(2026, 1, 11))
-    assert result.capped == 1
-    records = [
-        json.loads(line)
-        for line in (tmp_path / "backfill" / "finnhub.jsonl").read_text().splitlines()
-    ]
-    assert [(r["ticker"], r["capped"]) for r in records] == [("NVDA", True), ("KO", False)]
 
 
 def test_collect_asks_for_yesterday_and_today_and_stores_them(store, tmp_path):
