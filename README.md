@@ -34,20 +34,18 @@ The goal is rigour, not a claim of profitability.
 
 ## Architecture
 
-![sluice architecture: sources, point-in-time data, the LangGraph agent pipeline, code-only sizing, backtest and guarded evolution](assets/Frame.png)
+![sluice architecture: sources, point-in-time stores, the v3 agent pipeline with its tools, the multi-model council, the MCP server, code-only sizing, backtest, two-layer guarded evolution and configs](assets/Frame.png)
+
+The diagram's source is `assets/architecture.svg`; it imports into Figma as
+editable layers.
 
 Not shown in the diagram:
 
-- **Pipeline versions.** v1 (shown) gets its data prefetched by code. v2 also
-  filters news by Jev relevance and gives the news analyst each source's track
-  record and the news signal. v3 lets the analysts fetch data themselves through
-  point-in-time tools, and the manager may send them one round of follow-up
-  questions.
-- **Two evolution layers.** Sizing parameters pass one gate; pipeline rules and
-  prompts pass a cheap screen, then a full evaluation.
-- **Multi-model council (decisions made now only).** Several makers' models
-  each weigh three scenarios on the analysts' reports, code pools them, and a
-  Claude chair gives the rating. It is never backtested; see Usage.
+- **Earlier pipeline versions.** The diagram shows v3, the current champion.
+  v1 gets its data prefetched by code instead of through tools, with no
+  follow-up round; v2 is v1 that also filters news by Jev relevance and gives
+  the news analyst each source's track record and the news signal. The sealed
+  test period was evaluated with v1.
 - **Patterns (side study).** Candlestick rules on ten years of S&P 500 bars,
   tested against a baseline; a `get_patterns` tool is built but not offered to
   the analysts.
@@ -78,6 +76,7 @@ sluice/
   sizing/       regime detection, weighting, position sizing, risk caps
   evaluation/   portfolio backtest, metrics, data splits, calibration (frozen)
   evolution/    proposer, gate, config store, experiment log
+  mcp_server.py the MCP server: v3's data tools for outside agents, read-only
 configs/        every evolvable parameter, one file per version
 scripts/  tests/
 ```
@@ -91,6 +90,10 @@ git clone https://github.com/rocky-xyz/sluice.git
 cd sluice
 uv sync            # creates .venv from uv.lock, including the dev tools
 ```
+
+The MCP SDK, needed only by `sluice mcp`, comes with `uv sync` (it is in the
+dev group); an install without the dev tools gets it from the `mcp` extra
+(`pip install 'sluice[mcp]'`).
 
 Run commands with `uv run` (for example `uv run sluice --version`), or
 activate the environment once with `source .venv/bin/activate`; the examples
@@ -133,6 +136,7 @@ sluice patterns universe                 # read today's S&P 500 once into config
 sluice patterns fetch                    # ten years of daily bars for it, in a store of its own (resumable)
 sluice patterns review                   # a page of examples of each pattern, to judge the definitions by eye
 sluice patterns study                    # label every pattern event, fit one statistics table per month (walk-forward)
+sluice mcp                               # serve the local data to MCP clients over stdio, read-only
 ```
 
 `news collect` adds new items to `data/news.db` and archives the raw vendor
@@ -245,7 +249,31 @@ analyst gets the latest four such quarters (revenue, margins, net income, free
 cash flow, each with its change from a year earlier) and, for companies that
 report in dollars, price-to-earnings and price-to-sales over four quarters.
 The statements are the vendor's current version: a later restatement of an old
-quarter is not undone.
+quarter is not undone. A quarter stored more than 120 days after the one before
+may add up several quarters (a newly listed company's first report can), so it
+keeps its own figures but gets no year-on-year change, is not the base for one a
+year later, and is left out of the four-quarter valuation; the report lists it
+as a gap.
+
+**MCP server.** `sluice mcp` lets an outside agent read the same point-in-time
+data the v3 analysts get, through the
+[Model Context Protocol](https://modelcontextprotocol.io) over stdio. It offers
+`get_indicators`, `get_price_history`, `search_news` and `get_fundamentals`,
+each with the v3 config's arguments and limits plus two required ones: `ticker`
+and `as_of`, the decision time as an ISO 8601 time with a UTC offset, no later
+than now. A call without them, or with an `as_of` in the future, is refused
+before anything is read; a valid one goes to the very function the analysts
+call, so the answer is the pipeline's word for word and holds nothing published
+after `as_of`. The news and price stores are opened read-only, so SQLite refuses
+any write, and nothing is fetched: the server only knows what earlier collection
+and runs stored. Lines starting with "Server note:" follow the answer when the
+ticker is outside the studied universe or the stores end before `as_of`. Start
+it from the repository after `sluice news import` and a run that stored prices,
+for example in Claude Code:
+
+```bash
+claude mcp add sluice -- uv run --directory /path/to/sluice sluice mcp
+```
 
 API keys are read from the environment or from a local `.env` file; see
 `.env.example`. Further subcommands will be added as each roadmap step lands.
@@ -277,6 +305,8 @@ uv run pytest -q   # tests marked `integration` are skipped by default
 - [x] The one evaluation on the sealed test period (see Results)
 - [x] Multi-model council for decisions made now: three makers' models weigh
   three scenarios, a Claude chair rates; archived for scoring, not backtested
+- [x] MCP server: pipeline v3's data tools for outside agents, read-only and
+  point in time
 
 ## Results
 
