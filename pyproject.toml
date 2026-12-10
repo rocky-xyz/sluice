@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "sluice"
 version = "0.0.1"
-description = "Multi-agent equity research pipeline with per-item news scoring, learned weights and guarded self-improvement."
+description = "Multi-model council for equity research: tool-using analysts, several models weighing scenarios, a Claude chair."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -14,7 +14,6 @@ dependencies = [
     "exchange_calendars>=4.5",
     "langgraph>=1.2",
     "langgraph-checkpoint-sqlite>=3.1",
-    "numpy>=1.26",
     "pydantic>=2",
     "python-dotenv>=1",
     "requests>=2.31",
@@ -28,14 +27,8 @@ dependencies = [
 [project.scripts]
 sluice = "sluice.cli:app"
 
-[project.optional-dependencies]
-mcp = [
-    "mcp>=2.3,<3",
-]
-
 [dependency-groups]
 dev = [
-    "mcp>=2.3,<3",
     "pytest>=8",
     "ruff>=0.6",
 ]
