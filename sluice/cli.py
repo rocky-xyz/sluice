@@ -1,5 +1,3 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -92,6 +90,7 @@ def _run_council(plan, council, pipeline, console: Console) -> None:
     from sluice.agents.llm import routed_client
     from sluice.costs import Tally
     from sluice.session import run as session
+    from sluice.session.deps import session_deps
     from sluice.session.panel import Board, council_steps
 
     decision_time = datetime.now(UTC)
@@ -104,7 +103,7 @@ def _run_council(plan, council, pipeline, console: Console) -> None:
     on_event = session.listener(board, console, live)
     checkpointer = open_checkpointer(models=COUNCIL_STATE_MODELS)
     try:
-        with _session_deps(pipeline, routed_client(os.environ), on_event) as deps:
+        with session_deps(pipeline, routed_client(os.environ), on_event) as deps:
             graph = build_council_graph(CouncilDeps(deps, council), checkpointer)
             run_id = council_run_id(plan.ticker, decision_time, council)
             try:
@@ -124,50 +123,6 @@ def _run_council(plan, council, pipeline, console: Console) -> None:
         raise typer.Exit(code=1)
 
 
-@contextmanager
-def _session_deps(config, client, on_event) -> Iterator:
-    """The stores, the cached LLM and the live fetchers a session run needs, as `Deps`."""
-    import os
-    from datetime import datetime
-
-    from sluice.agents.cache import CallCache
-    from sluice.agents.graph import Deps
-    from sluice.agents.llm import CachedLLM
-    from sluice.fundamentals import alphavantage
-    from sluice.fundamentals import store as statements_store
-    from sluice.fundamentals.store import FundamentalsStore
-    from sluice.news import finnhub, live
-    from sluice.news.store import NewsStore
-    from sluice.prices.store import PriceStore
-    from sluice.prices.yahoo import fetch_bars
-
-    statements = FundamentalsStore()
-    finnhub_key = os.environ.get("FINNHUB_API_KEY", "").strip()
-    news_client = finnhub.Client(finnhub_key, waits=live.WAITS) if finnhub_key else None
-    with (
-        NewsStore(Path("data/news.db")) as store,
-        PriceStore(fetch=fetch_bars) as prices,
-        CallCache() as cache,
-    ):
-
-        def collect_news(symbol: str, decision_time: datetime) -> list[str]:
-            fetch = news_client.company_news if news_client else None
-            return live.collect(symbol, decision_time, config.news.lookback_days, store, fetch)
-
-        def fetch_statements(symbol: str) -> str | None:
-            vendor_key = os.environ.get("ALPHA_VANTAGE_API_KEY", "").strip()
-            if not vendor_key:
-                return "ALPHA_VANTAGE_API_KEY is not set"
-            result = statements_store.fetch([symbol], alphavantage.Client(vendor_key), statements)
-            return result.stopped or next(iter(result.failed), None)
-
-        llm = CachedLLM(cache, client, on_event=on_event)
-        yield Deps(
-            store, prices, statements, llm, config, collect_news, fetch_statements,
-            on_event=on_event,
-        )  # fmt: skip
-
-
 def _stopped() -> None:
     again = "A run decides as of now, so the next one starts afresh; answers "
     again += "already received come from the cache without paying again."
@@ -181,9 +136,9 @@ def council_score(
         str | None,
         typer.Option("--council", help="Council version; default: the one council/CURRENT names."),
     ] = None,
-    archive: Annotated[
-        Path, typer.Option("--archive", help="The archive of council runs.")
-    ] = Path("data/local/council/archive.jsonl"),
+    archive: Annotated[Path, typer.Option("--archive", help="The archive of council runs.")] = Path(
+        "data/local/council/archive.jsonl"
+    ),
     out: Annotated[
         Path, typer.Option("--out", help="Where the Markdown report is written.")
     ] = Path("data/local/council/scores.md"),
@@ -218,6 +173,84 @@ def council_score(
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(score_report.markdown(scores, label, now))
     console.print(f"Written to {out}", markup=False)
+
+
+@council_app.command("run")
+def council_run(
+    tickers: Annotated[
+        str, typer.Option("--tickers", help="Comma-separated tickers to decide on.")
+    ] = ",".join(COMPANIES),
+    workers: Annotated[
+        int, typer.Option("--workers", min=1, help="How many tickers run at once.")
+    ] = 4,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Run; without it only the checks and the estimate.")
+    ] = False,
+) -> None:
+    """Run the council on several tickers as of one moment, after the US close (docs/specs/18)."""
+    import os
+    from datetime import UTC, datetime
+
+    from sluice.agents.council import CouncilDeps, build_council_graph
+    from sluice.agents.council_state import COUNCIL_STATE_MODELS
+    from sluice.agents.graph import open_checkpointer
+    from sluice.agents.llm import routed_client
+    from sluice.costs import Tally
+    from sluice.fundamentals.store import FundamentalsStore
+    from sluice.news import freshness
+    from sluice.session import batch, flow
+    from sluice.session.deps import session_deps
+
+    console = Console()
+    current = flow.load_current(os.environ)
+    if isinstance(current, str):
+        typer.echo(f"Cannot run the council: {current}.", err=True)
+        raise typer.Exit(code=2)
+    council, pipeline = current
+    now = datetime.now(UTC)
+    check = batch.preflight(
+        batch.unique_tickers(tickers),
+        now,
+        council,
+        FundamentalsStore(),
+        news=lambda: freshness.check(datetime.now(UTC)),
+        import_news=freshness.import_collected,
+        history=lambda ticker: flow.history_check(ticker, now),
+        confirmed=yes,
+    )
+    for note in check.notes:
+        console.print(note, markup=False)
+    if check.problems:
+        for problem in check.problems:
+            typer.echo(problem, err=True)
+        typer.echo("Nothing run.", err=True)
+        raise typer.Exit(code=2)
+    estimate = flow.estimate(council)
+    console.print(
+        f"Council {council.version}-{council.digest} on {len(check.tickers)} tickers: "
+        f"{', '.join(check.tickers)}. Each {estimate.describe()}; about "
+        f"${estimate.dollars * len(check.tickers):.2f} in all.",
+        markup=False,
+    )
+    if not yes:
+        console.print("Checks passed. Add --yes to run, decided as of then.", markup=False)
+        return
+    decision_time = datetime.now(UTC)
+    console.print(f"Deciding as of {decision_time:%Y-%m-%d %H:%M} UTC.", markup=False)
+    tally, started = Tally(), datetime.now().astimezone()
+    checkpointer = open_checkpointer(models=COUNCIL_STATE_MODELS)
+    try:
+        with session_deps(pipeline, routed_client(os.environ), tally) as deps:
+            graph = build_council_graph(CouncilDeps(deps, council), checkpointer)
+            result = batch.run_batch(graph, council, check.tickers, decision_time, console, workers)
+    finally:
+        checkpointer.conn.close()
+    for text in batch.summary(result, tally, started, datetime.now().astimezone(), workers):
+        console.print(text, markup=False)
+    if result.stopped:
+        raise typer.Exit(code=130)
+    if result.failed:
+        raise typer.Exit(code=1)
 
 
 @fundamentals_app.command("fetch")

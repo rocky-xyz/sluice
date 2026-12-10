@@ -186,8 +186,7 @@ def test_no_days_give_no_interval():
 def test_the_chair_hits_when_the_direction_was_right_and_hold_is_not_counted(prices):
     result = cs.outcome(run(), prices, AFTER)  # y > 0
     scored = [
-        cs.score_run(run(chair={"rating": r}), result, None)
-        for r in ("overweight", "sell", "hold")
+        cs.score_run(run(chair={"rating": r}), result, None) for r in ("overweight", "sell", "hold")
     ]
     record = cs.chair_record(scored)
     assert (record.hits, record.called) == (1, 2)

@@ -100,6 +100,7 @@ sluice news collect --tickers NVDA,AMD   # or for chosen tickers
 sluice news collect --source all         # Yahoo Finance and Finnhub (needs FINNHUB_API_KEY)
 sluice news import                       # rebuild the store from the raw archive
 sluice fundamentals fetch                # quarterly statements from Alpha Vantage (resumable; 25 calls a day)
+sluice council run                       # checks and the estimate for the 11 companies; --yes runs them
 sluice council score                     # score archived runs whose ten days are over (calls no model)
 ```
 
@@ -144,6 +145,29 @@ direction (buy and overweight are right when the stock beats SPY, underweight
 and sell when it trails; hold is not counted). The report is printed and
 written to `data/local/council/scores.md`; runs whose window is still open are
 listed with the time they can be scored.
+
+`sluice council run` makes those runs regular: it decides every ticker (by
+default the 11 companies) as of one moment, so they share a decision day.
+Before any model is asked it refuses to start during the New York session,
+on news more than a day old, on a ticker without the price history its bands
+need, or on statements whose latest quarter ended more than 152 days ago
+(92 for the report, 60 for the vendor), naming the command that fixes it.
+Collected news not yet in the store is imported first. Without `--yes` it
+only prints the checks and the estimate. Each run is saved and archived as an
+interactive one is; one that fails leaves the others alone, and the command
+to rerun only those is printed at the end.
+
+A schedule for the forward test: every fifth trading day, after the US close
+(Beijing morning, before 9 when DeepSeek is off-peak),
+
+```bash
+git -C data pull && sluice news import
+sluice council run            # look at the checks and the estimate
+sluice council run --yes      # about $0.15 a ticker
+```
+
+for about three months, then `sluice council score` once the last windows
+have closed.
 
 ## Data
 

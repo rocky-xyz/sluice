@@ -339,9 +339,7 @@ class Scores:
         return chair_record(self.scored)
 
 
-def score(
-    runs: list[Run], prices: PriceStore, now: datetime, version: str, digest: str
-) -> Scores:
+def score(runs: list[Run], prices: PriceStore, now: datetime, version: str, digest: str) -> Scores:
     """Score this council's runs whose windows have closed; the rest are pending."""
     scores = Scores()
     for run in runs:
