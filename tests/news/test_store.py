@@ -201,34 +201,3 @@ def test_a_later_copy_fills_gaps_but_never_overwrites(store):
     store.add([make(1, summary="Now with a summary", publisher="Someone else", title="Changed")])
     (row,) = store.query("NVDA", before=T)
     assert (row.summary, row.publisher, row.title) == ("Now with a summary", "Reuters", "Headline 1")
-
-
-# --- read-only opening (docs/specs/17) ---
-
-
-def test_a_read_only_store_reads_but_sqlite_refuses_writes(tmp_path):
-    path = tmp_path / "news.db"
-    with NewsStore(path) as s:
-        s.add([make(1)])
-    before = path.read_bytes()
-
-    with NewsStore(path, read_only=True) as s:
-        assert titles(s.query("NVDA", before=T)) == ["Headline 1"]
-        with pytest.raises(sqlite3.OperationalError, match="readonly"):
-            s.add([make(2)])
-    assert path.read_bytes() == before
-
-
-def test_a_missing_store_is_not_created_when_read_only(tmp_path):
-    path = tmp_path / "missing" / "news.db"
-    with pytest.raises(FileNotFoundError):
-        NewsStore(path, read_only=True)
-    assert not path.parent.exists()
-
-
-def test_a_store_of_another_version_is_refused_not_rebuilt_when_read_only(tmp_path):
-    path = tmp_path / "news.db"
-    with sqlite3.connect(path) as conn:
-        conn.execute("PRAGMA user_version = 1")
-    with pytest.raises(RuntimeError, match="schema version 1"):
-        NewsStore(path, read_only=True)

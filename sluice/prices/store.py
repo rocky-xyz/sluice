@@ -8,7 +8,6 @@ from typing import Self
 from pydantic import BaseModel
 
 from sluice.market_calendar import close_of
-from sluice.readonly import open_read_only
 from sluice.universe import canonical
 
 DEFAULT_PATH = Path("data/local/prices.db")
@@ -60,19 +59,13 @@ class PriceStore:
         path: str | Path = DEFAULT_PATH,
         fetch: Fetch | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
-        history_start: date = HISTORY_START,  # how far back a fetch goes (the pattern study: 10 years)
-        read_only: bool = False,  # an existing store SQLite refuses to write to (docs/specs/17)
+        history_start: date = HISTORY_START,  # how far back a fetch goes
     ) -> None:
         self.path = Path(path)
         self._lock = threading.RLock()
         self._fetch = fetch
         self._now = now
         self._history_start = history_start
-        if read_only:
-            if fetch is not None:
-                raise ValueError("a read-only price store cannot fetch")
-            self._conn = open_read_only(self.path, SCHEMA_VERSION)
-            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # Runs of a batch share this store from several threads.
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
