@@ -3,7 +3,7 @@ import re
 from datetime import date, datetime
 from typing import Annotated, Literal, TypedDict
 
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field
 
 from sluice.news.models import Session
 from sluice.news.timeutil import to_utc
@@ -11,7 +11,6 @@ from sluice.news.timeutil import to_utc
 RunMode = Literal["backtest", "adhoc"]
 Status = Literal["ok", "failed"]
 Rating = Literal["buy", "overweight", "hold", "underweight", "sell"]
-Side = Literal["bull", "bear"]
 GapKind = Literal["prices", "news", "fundamentals"]
 FigureUnit = Literal["amount", "ratio", "points", "multiple"]
 
@@ -77,29 +76,17 @@ class PriceDay(BaseModel):
     volume_ratio: float | None  # volume over the average of the 20 days before; None if short
 
 
-class PatternItem(BaseModel):
-    """One pattern event get_patterns returned (docs/specs/09-patterns.md, task 10.7)."""
-
-    ref: str  # "P:pat_<pattern>_<stage>_<YYYYMMDD>"
-    pattern: str
-    stage: str
-    day: date
-    how: str = ""
-    levels: dict[str, float] = {}
-
-
 class ToolUse(BaseModel):
     """One tool call an analyst made (docs/specs/08-agent-harness.md, task 9.4)."""
 
     role: str
     step: int = Field(ge=1)  # the analyst's n-th call
-    round: int = Field(default=0, ge=0)  # 0: writing the report; n: answering follow-up round n
     tool: str
     arguments: dict  # as used, after any cut to the limits
     refs: list[str]  # what it may now cite
     notes: list[str] = []
     error: str | None = None
-    items: list[PriceInput | PriceDay | NewsInput | FundamentalInput | PatternItem] = []
+    items: list[PriceInput | PriceDay | NewsInput | FundamentalInput] = []
 
 
 class Gap(BaseModel):
@@ -108,28 +95,17 @@ class Gap(BaseModel):
 
 
 class Inputs(BaseModel):
-    """Snapshot of everything pre-fetched for the run."""
+    """What code noted before the analysts: the data an ad-hoc run could not bring in.
 
-    prices: list[PriceInput] = []
-    prices_as_of: date | None = None  # the trading day the indicators are computed on
-    news: list[NewsInput] = []
-    fundamentals: list[FundamentalInput] = []
+    The analysts fetch their own data with tools; what they got is in `retrieved`.
+    """
+
     gaps: list[Gap] = []
-
-    def refs(self) -> set[str]:
-        items = (*self.prices, *self.news, *self.fundamentals)
-        return {item.ref for item in items}
 
 
 class Report(BaseModel):
     text: str
     no_data: bool = False  # written by code because there was nothing to analyse
-
-
-class Turn(BaseModel):
-    round: int = Field(ge=1)
-    side: Side
-    text: str
 
 
 class Evidence(BaseModel):
@@ -140,49 +116,12 @@ class Evidence(BaseModel):
 
 
 class Verdict(BaseModel):
-    """What the research manager must answer with."""
+    """A rating and what it rests on: the core of the chair's answer."""
 
     rating: Rating
     confidence: float = Field(ge=0, le=1)
     evidence: list[Evidence] = Field(min_length=1)
     rationale: str = Field(min_length=1)
-
-
-Channel = Literal["market", "news", "fundamentals"]  # an analyst, by its report's key
-
-
-class Question(BaseModel):
-    """A follow-up the research manager sends one analyst (task 9.5)."""
-
-    analyst: Channel
-    question: str = Field(min_length=1, max_length=500)
-
-
-class ManagerAnswer(Verdict):
-    """The manager's answer while it may still ask: a preliminary view plus any questions."""
-
-    followups: list[Question] = Field(default=[], max_length=3)
-
-    @model_validator(mode="after")
-    def _one_each(self) -> "ManagerAnswer":
-        asked = [q.analyst for q in self.followups]
-        if len(asked) != len(set(asked)):
-            raise ValueError("at most one question per analyst")
-        return self
-
-
-class FollowUp(BaseModel):
-    """A question and the analyst's addendum; `answered` is False when it could not answer."""
-
-    round: int = Field(ge=1)
-    analyst: Channel
-    question: str
-    answer: str
-    answered: bool = True
-
-
-class Decision(Verdict):
-    notes: list[str] = []  # added by code: coverage gaps, out-of-universe ticker
 
 
 class Call(BaseModel):
@@ -206,22 +145,17 @@ def merge_reports(old: dict[str, Report] | None, new: dict[str, Report]) -> dict
     return {**(old or {}), **new}
 
 
-class PipelineState(TypedDict, total=False):
-    """The channels of a run. Channels with a merge rule may be written by parallel nodes."""
+class AnalystState(TypedDict, total=False):
+    """The channels up to the analysts, shared with the council's own state.
+
+    Channels with a merge rule may be written by parallel nodes.
+    """
 
     meta: Annotated[Meta, merge_meta]
     inputs: Inputs
     reports: Annotated[dict[str, Report], merge_reports]
-    debate: Annotated[list[Turn], operator.add]
-    decision: Decision | None
     usage: Annotated[list[Call], operator.add]
-    # Tool calls of a config with tools; absent from a prefetching run.
-    retrieved: Annotated[list[ToolUse], operator.add]
-    # The research manager's follow-ups (task 9.5): asked and not yet answered, then answered,
-    # and its preliminary view from before the answers.
-    pending: list[Question]
-    followups: Annotated[list[FollowUp], operator.add]
-    preliminary: Verdict | None
+    retrieved: Annotated[list[ToolUse], operator.add]  # the analysts' tool calls
 
 
 # Every class stored in a channel; the checkpointer needs the list to read them back.
@@ -233,16 +167,11 @@ STATE_MODELS = (
     Gap,
     Inputs,
     Report,
-    Turn,
     Evidence,
-    Decision,
     Call,
     PriceDay,
-    PatternItem,
     ToolUse,
     Verdict,
-    Question,
-    FollowUp,
 )
 
 
@@ -284,32 +213,3 @@ def malformed_citations(text: str) -> list[str]:
         for group, items in _bracketed(text)
         if not _is_citation(items) and any(_REF_LIKE.match(item) for item in items)
     ]
-
-
-def dump_state(state: PipelineState) -> dict:
-    """The full state as JSON-ready data, with every channel present (`retrieved` if used)."""
-    decision = state.get("decision")
-    return {
-        "meta": state["meta"].model_dump(mode="json"),
-        "inputs": state.get("inputs", Inputs()).model_dump(mode="json"),
-        "reports": {k: v.model_dump(mode="json") for k, v in state.get("reports", {}).items()},
-        "debate": [turn.model_dump(mode="json") for turn in state.get("debate", [])],
-        "decision": decision.model_dump(mode="json") if decision else None,
-        "usage": [call.model_dump(mode="json") for call in state.get("usage", [])],
-        # only when there is any, so a prefetching run's saved state is as it always was
-        **(
-            {"retrieved": [use.model_dump(mode="json") for use in retrieved]}
-            if (retrieved := state.get("retrieved"))
-            else {}
-        ),
-        **(
-            {"followups": [f.model_dump(mode="json") for f in followups]}
-            if (followups := state.get("followups"))
-            else {}
-        ),
-        **(
-            {"preliminary": preliminary.model_dump(mode="json")}
-            if (preliminary := state.get("preliminary"))
-            else {}
-        ),
-    }

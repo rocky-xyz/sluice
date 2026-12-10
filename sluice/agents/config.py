@@ -75,8 +75,9 @@ class ToolsConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     max_calls: int = Field(default=6, ge=0)  # per analyst; then it must write its report
-    followup_rounds: int = Field(default=1, ge=0)  # the research manager sending questions back
-    followup_calls: int = Field(default=3, ge=0)  # per analyst answering one
+    # Read so that v3.toml loads as it is; nothing runs follow-ups on this branch (docs/specs/14).
+    followup_rounds: int = Field(default=1, ge=0)
+    followup_calls: int = Field(default=3, ge=0)
     history_max_days: int = Field(default=250, gt=0)  # get_price_history
     search_max_limit: int = Field(default=20, gt=0)  # items per search_news call
     # Send the model's thinking back with its tool calls; off, since answers came back
@@ -91,7 +92,9 @@ class PipelineConfig(BaseModel):
 
     version: str  # the file's name
     digest: str  # short hash of the file, so an edit in place does not pass as the same version
-    debate_rounds: int = Field(ge=0)  # one round is a bull turn then a bear turn; 0 skips it
+    # Read so that v3.toml loads as it is; nothing debates on this branch (docs/specs/14). So are
+    # the bull's, the bear's and the research manager's models and prompts.
+    debate_rounds: int = Field(ge=0)
     temperature: float = Field(ge=0)
     retries: int = Field(ge=0)
     models: dict[str, str]  # role -> model
@@ -151,8 +154,8 @@ def load_config(version: str, root: Path = CONFIG_ROOT) -> PipelineConfig:
 
 # The council (docs/specs/13-multi-model.md): models of several makers each weigh three
 # scenarios, code pools them, a Claude chair rates. It runs only for decisions made now, never
-# in a backtest, so it is not a pipeline config and the evolution loop neither reads nor writes it.
-COUNCIL_POINTER = "CURRENT"  # names the version `sluice` runs, as pipeline/CHAMPION does
+# in a backtest. It names the pipeline config whose analysts it runs.
+COUNCIL_POINTER = "CURRENT"  # names the version `sluice` runs
 _MEMBER_NAME = re.compile(r"[a-z][a-z0-9_]*")  # a member's name becomes part of a node's name
 
 
@@ -270,7 +273,9 @@ def load_council(version: str, root: Path = CONFIG_ROOT) -> CouncilConfig:
     if not path.is_file():
         raise ValueError(f"council {version} names pipeline {pipeline}, which has no file {path}")
     pipeline_raw = path.read_bytes()
-    load_config(pipeline, root)  # a pipeline that would not run is refused here, not mid-run
+    # a pipeline that would not run is refused here, not mid-run
+    if load_config(pipeline, root).tools is None:
+        raise ValueError(f"council {version} names pipeline {pipeline}, which has no [tools]")
     digest = hashlib.sha256(raw + b"\0" + pipeline_raw).hexdigest()[:8]
     return config.model_copy(update={"digest": digest})
 

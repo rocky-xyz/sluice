@@ -97,7 +97,7 @@ def _run_council(plan, council, pipeline, console: Console) -> None:
         f"council {council.version}-{council.digest}, not backtested"
     )
     live = session.fits(console)
-    board = Board(title, pipeline, Tally(), steps=council_steps(council, pipeline))
+    board = Board(title, council_steps(council, pipeline), Tally())
     on_event = session.listener(board, console, live)
     checkpointer = open_checkpointer(models=COUNCIL_STATE_MODELS)
     try:

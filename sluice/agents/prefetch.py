@@ -1,34 +1,23 @@
-from datetime import date, datetime, timedelta
+"""What the analysts' tools read from the stores, cut at the decision time (docs/specs/08)."""
+
+from datetime import date, datetime
 
 from sluice.agents import fundamentals, indicators
-from sluice.agents.config import FundamentalsConfig, NewsConfig, PipelineConfig, PricesConfig
+from sluice.agents.config import FundamentalsConfig, PricesConfig
 from sluice.agents.state import (
     FundamentalInput,
     Gap,
-    Inputs,
     NewsInput,
     PriceInput,
 )
 from sluice.fundamentals.store import FundamentalsStore
-from sluice.market_calendar import close_of, last_closed_session
+from sluice.market_calendar import last_closed_session
 from sluice.news.models import StoredNews
-from sluice.news.store import NewsStore
 from sluice.news.timeutil import ET
 from sluice.prices.store import PriceStore
 from sluice.universe import canonical
 
 VALUE_DIGITS = 4  # indicators are rounded so that float noise cannot change a prompt
-
-
-def backtest_decision_time(day: date) -> datetime:
-    """The close of trading day `day`: 16:00 Eastern, or the early close.
-
-    Trades and labels start at the next open.
-    """
-    close = close_of(day)
-    if close is None:
-        raise ValueError(f"{day} is not a trading day")
-    return close
 
 
 def prefetch_prices(
@@ -75,22 +64,6 @@ def select_news(items: list[StoredNews], max_items: int) -> list[StoredNews]:
     return sorted(ranked[:max_items], key=lambda item: (item.published_at, item.id))
 
 
-def _window(
-    store: NewsStore, ticker: str, decision_time: datetime, config: NewsConfig
-) -> tuple[list[StoredNews], list[Gap]]:
-    """One item per reprint group published in the lookback before the decision time.
-
-    The cut-off is applied by the store's query, which also counts reprints as
-    of the decision time.
-    """
-    since = decision_time - timedelta(days=config.lookback_days)
-    found = store.query(ticker, before=decision_time, since=since)
-    if not found:
-        reason = f"no items in the {config.lookback_days} days before the decision time"
-        return [], [Gap(kind="news", reason=reason)]
-    return found, []
-
-
 def _news_input(item: StoredNews) -> NewsInput:
     return NewsInput(
         ref=f"N{item.id}",
@@ -101,14 +74,6 @@ def _news_input(item: StoredNews) -> NewsInput:
         session=item.session,
         reprint_count=item.reprint_count,
     )
-
-
-def prefetch_news(
-    store: NewsStore, ticker: str, decision_time: datetime, config: NewsConfig
-) -> tuple[list[NewsInput], list[Gap]]:
-    """News published before the decision time, chosen by `select_news`."""
-    found, gaps = _window(store, ticker, decision_time, config)
-    return [_news_input(item) for item in select_news(found, config.max_items)], gaps
 
 
 def prefetch_fundamentals(
@@ -176,43 +141,3 @@ def prefetch_fundamentals(
     if missing := [n for n in fundamentals.names(config.quarters) if n not in figures]:
         gaps.append(gap(f"could not compute: {', '.join(missing)}"))
     return shown, gaps
-
-
-def prefetch(
-    store: NewsStore,
-    prices: PriceStore,
-    statements: FundamentalsStore,
-    ticker: str,
-    decision_time: datetime,
-    config: PipelineConfig,
-) -> Inputs:
-    """Everything the analysts will see, none of it from at or after the decision time.
-
-    Only the chosen analysts' data is fetched; an analyst left out has no inputs and no
-    gaps (docs/specs/10-configurable-components.md).
-    """
-    chosen = config.selected_analysts
-    indicators_shown: list[PriceInput] = []
-    as_of: date | None = None
-    price_gaps: list[Gap] = []
-    if "market" in chosen:
-        indicators_shown, as_of, price_gaps = prefetch_prices(
-            prices, ticker, decision_time, config.prices
-        )
-    news: list[NewsInput] = []
-    news_gaps: list[Gap] = []
-    if "news" in chosen:
-        news, news_gaps = prefetch_news(store, ticker, decision_time, config.news)
-    figures: list[FundamentalInput] = []
-    fundamentals_gaps: list[Gap] = []
-    if "fundamentals" in chosen:
-        figures, fundamentals_gaps = prefetch_fundamentals(
-            statements, prices, ticker, decision_time, config.fundamentals
-        )
-    return Inputs(
-        prices=indicators_shown,
-        prices_as_of=as_of,
-        news=news,
-        fundamentals=figures,
-        gaps=[*price_gaps, *news_gaps, *fundamentals_gaps],
-    )

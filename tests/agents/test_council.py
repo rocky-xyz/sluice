@@ -29,7 +29,7 @@ from sluice.agents.scenarios import anonymous_labels
 from sluice.fundamentals.store import FundamentalsStore
 from sluice.news.store import NewsStore
 from sluice.prices.store import PriceStore
-from tests.agents.test_pipeline import CLOSE, CONFIG, DAY, FakeModel, article, configured
+from tests.agents.fakes import CLOSE, CONFIG, DAY, Analysts, article, fails, finds_nothing
 from tests.fundamentals.statements import stock
 from tests.prices.series import series
 
@@ -88,16 +88,17 @@ GOOD = {
 }
 
 
-class Panel(FakeModel):
-    """The analysts as in the pipeline's tests; members and the chair by model.
+class Panel(Analysts):
+    """The analysts as in `fakes.Analysts`; members and the chair by model.
 
-    Each queue answers in turn and repeats its last answer; an exception is raised.
+    A member's or the chair's queue answers in turn and repeats its last answer;
+    an exception is raised.
     """
 
     def __init__(self, members=None, chair=None, **analysts):
         super().__init__(**analysts)
         members = {**{m: [a] for m, a in GOOD.items()}, **(members or {})}
-        self.answers |= {name: list(queue) for name, queue in members.items()}
+        self.answers = {name: list(queue) for name, queue in members.items()}
         self.answers["chair"] = list(chair or [chair_answer("N1")])
 
     def complete(self, request: LLMRequest) -> LLMResponse:
@@ -193,12 +194,10 @@ def test_a_run_pools_the_members_and_the_chair_rates(stocked, tmp_path):
     assert sorted(call.role for call in state["usage"]) == sorted(
         [
             "chair",
-            "fundamentals_analyst",
-            "market_analyst",
+            *["fundamentals_analyst", "market_analyst", "news_analyst"] * 2,  # a tool, a report
             "member_deepseek",
             "member_gemini",
             "member_qwen",
-            "news_analyst",
         ]
     )
 
@@ -215,7 +214,7 @@ def test_the_members_see_the_reports_and_the_bands_but_not_each_other(stocked, t
         assert request.json_mode
         prompt = request.messages[1].content
         assert bands in prompt
-        assert "Demand is strong [N1]" in prompt  # the news analyst's report
+        assert "## news report\nSeen [N1]." in prompt  # the news analyst's report
         for other in GOOD.values():
             assert json.loads(other)["summary"] not in prompt
 
@@ -290,19 +289,18 @@ def test_too_short_a_history_stops_before_fetching_or_asking(stocked, tmp_path):
     assert "inputs" not in state
 
 
-def test_no_data_in_any_report_stops_before_the_members(tmp_path):
-    model = Panel()
-    empty = NewsStore(tmp_path / "news.db")
-    news_only = configured(analysts=("news",))
-    state = go(council(empty, tmp_path, model, config=news_only))
+def test_no_data_in_any_report_stops_before_the_members(stocked, tmp_path):
+    nothing = dict.fromkeys(Panel.TOOL, finds_nothing)
+    model = Panel(**nothing)
+    state = go(council(stocked, tmp_path, model))
 
     assert state["meta"].status == "failed"
     assert state["meta"].failure == "members: no report has any data"
-    assert model.requests == []
+    assert not any(role in MEMBERS or role == "chair" for role, _ in model.requests)
 
 
 def test_a_failed_analyst_stops_before_the_members(stocked, tmp_path):
-    model = Panel(analyst=(LLMError("down", retryable=False),))
+    model = Panel(news_analyst=fails(LLMError("down", retryable=False)))
     state = go(council(stocked, tmp_path, model))
 
     assert state["meta"].status == "failed"

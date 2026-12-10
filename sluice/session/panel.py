@@ -24,7 +24,6 @@ from sluice.agents import council as council_graph
 from sluice.agents import roles
 from sluice.agents.config import CouncilConfig, PipelineConfig
 from sluice.agents.events import Event, LLMCalled, NodeFinished, NodeStarted
-from sluice.agents.graph import FOLLOWUP
 from sluice.costs import Tally, spend
 
 HIDDEN = {"analysts_done"}  # a join of the graph, not a step anyone waits on
@@ -33,10 +32,6 @@ LABELS = {
     roles.MARKET_ANALYST: "Market analyst",
     roles.NEWS_ANALYST: "News analyst",
     roles.FUNDAMENTALS_ANALYST: "Fundamentals analyst",
-    roles.BULL: "Bull",
-    roles.BEAR: "Bear",
-    roles.RESEARCH_MANAGER: "Research manager",
-    FOLLOWUP: "Follow-up answers",
     council_graph.BANDS: "Price bands",
     council_graph.AGGREGATE: "Pool members",
     council_graph.CHAIR: "Chair",
@@ -46,10 +41,6 @@ SHORT = {  # for the narrow call list
     roles.MARKET_ANALYST: "Market",
     roles.NEWS_ANALYST: "News",
     roles.FUNDAMENTALS_ANALYST: "Fundmtl",
-    roles.BULL: "Bull",
-    roles.BEAR: "Bear",
-    roles.RESEARCH_MANAGER: "Manager",
-    FOLLOWUP: "Follow",
     council_graph.CHAIR: "Chair",
 }
 CALLS_KEPT = 50
@@ -82,22 +73,13 @@ class CallLine:
     tools: tuple[str, ...]
 
 
-def planned_steps(config: PipelineConfig) -> list[Step]:
-    """What a run of `config` will go through, in order; follow-ups are added when they happen."""
-    steps = [Step("prefetch", LABELS["prefetch"])]
-    for role in (roles.MARKET_ANALYST, roles.NEWS_ANALYST, roles.FUNDAMENTALS_ANALYST):
-        if roles.ANALYSTS[role] in config.selected_analysts:
-            steps.append(Step(role, LABELS[role]))
-    for k in range(1, config.debate_rounds + 1):
-        steps.append(Step(roles.BULL, f"{LABELS[roles.BULL]}, round {k}"))
-        steps.append(Step(roles.BEAR, f"{LABELS[roles.BEAR]}, round {k}"))
-    steps.append(Step(roles.RESEARCH_MANAGER, LABELS[roles.RESEARCH_MANAGER]))
-    return steps
-
-
 def council_steps(council: CouncilConfig, pipeline: PipelineConfig) -> list[Step]:
     """What a council run goes through, in order (docs/specs/13)."""
-    analysts = [s for s in planned_steps(pipeline) if s.name in roles.ANALYSTS]
+    analysts = [
+        Step(role, LABELS[role])
+        for role, key in roles.ANALYSTS.items()
+        if key in pipeline.selected_analysts
+    ]
     members = [
         Step(council_graph.member_node_name(name), f"Member {name} ({model_name(model)})")
         for name, model in council.members.items()
@@ -141,15 +123,14 @@ class Board:
     def __init__(
         self,
         title: str,
-        config: PipelineConfig,
+        steps: list[Step],  # `council_steps`
         tally: Tally,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = datetime.now,
-        steps: list[Step] | None = None,  # a council's; by default the pipeline's
     ) -> None:
         self.title = title
         self.tally = tally
-        self.steps = steps if steps is not None else planned_steps(config)
+        self.steps = steps
         self._labels = {step.name: step.label for step in self.steps}
         self.calls: deque[CallLine] = deque(maxlen=CALLS_KEPT)
         self.latest: tuple[str, str] | None = None  # (heading, text)
@@ -191,10 +172,7 @@ class Board:
         for step in self.steps:
             if step.name == name and step.status == status:
                 return step
-        # A follow-up round, or the research manager again after one.
-        again = sum(s.name == name for s in self.steps)
-        label = LABELS.get(name, name) + (f" (again, {again + 1})" if again else "")
-        step = Step(name, label, status=status)
+        step = Step(name, LABELS.get(name, name), status=status)  # a node no step planned
         self.steps.append(step)
         return step
 
@@ -217,11 +195,6 @@ class Board:
                 label,
                 f"median {median}; dispersion {pooled.dispersion:.2f}, {pooled.level}",
             )
-        elif decision := update.get("decision"):
-            head = f"{decision.rating}, confidence {decision.confidence:.2f}"
-            self.latest = (label, f"{head}\n{decision.rationale}")
-        elif turns := update.get("debate"):
-            self.latest = (label, turns[-1].text)
         elif reports := update.get("reports"):
             self.latest = (label, next(iter(reports.values())).text)
         elif name == "prefetch" and (inputs := update.get("inputs")) is not None:
@@ -229,31 +202,19 @@ class Board:
 
     @staticmethod
     def _inputs_line(inputs) -> str:
-        parts = [
-            f"{len(inputs.prices)} price indicators",
-            f"{len(inputs.news)} news items",
-            f"{len(inputs.fundamentals)} fundamental figures",
-        ]
-        if inputs.gaps:
-            parts.append(f"{len(inputs.gaps)} gaps")
-        return ", ".join(parts)
+        if not inputs.gaps:
+            return "Up to date; the analysts fetch their data with tools."
+        return "\n".join(f"Gap in {gap.kind}: {gap.reason}" for gap in inputs.gaps)
 
     def mark_stored(self, state: dict) -> None:
         """Steps whose output is already in a checkpointed state, shown as done from it."""
         reports = state.get("reports") or {}
-        turns = list(state.get("debate") or [])
         with self._lock:
             for step in self.steps:
                 if step.name == "prefetch":
                     done = state.get("inputs") is not None
                 elif step.name in roles.ANALYSTS:  # reports are kept by channel
                     done = roles.ANALYSTS[step.name] in reports
-                elif step.name in (roles.BULL, roles.BEAR):
-                    done = any(t.side == step.name for t in turns)
-                    if done:
-                        turns.remove(next(t for t in turns if t.side == step.name))
-                elif step.name == roles.RESEARCH_MANAGER:
-                    done = state.get("decision") is not None
                 elif step.name in (
                     council_graph.BANDS,
                     council_graph.AGGREGATE,

@@ -1,8 +1,8 @@
-"""The full report printed after a terminal session's run, and its saved state (docs/specs/12).
+"""The report printed after a council run, and its saved state (docs/specs/12, 13).
 
-Four sections, each a set of panels: what went in, the analysts' reports, the
-debate, and the research manager's decision. The whole state is written as
-JSON next to it, as `sluice analyze --out` used to.
+Four sections, each a set of panels: the run and the gaps in its data, the
+analysts' reports, the members' scenarios and the chair's rating. The whole
+state is written as JSON next to it.
 """
 
 import json
@@ -17,7 +17,7 @@ from rich.text import Text
 from sluice.agents import roles, scenarios
 from sluice.agents.config import CouncilConfig
 from sluice.agents.council_state import CouncilState, dump_council_state
-from sluice.agents.state import PipelineState, dump_state
+from sluice.agents.state import AnalystState
 from sluice.news.labels import BENCHMARK
 from sluice.session.panel import LABELS, model_name
 
@@ -31,18 +31,10 @@ RATING_STYLES = {
 }
 
 
-def save(state: PipelineState, root: Path = SESSIONS) -> Path:
-    return _write(state["meta"].run_id, dump_state(state), root)
-
-
 def save_council(state: CouncilState, root: Path = SESSIONS) -> Path:
-    return _write(state["meta"].run_id, dump_council_state(state), root)
-
-
-def _write(run_id: str, saved: dict, root: Path) -> Path:
-    path = root / f"{run_id}.json"
+    path = root / f"{state['meta'].run_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(saved, ensure_ascii=False, indent=2) + "\n")
+    path.write_text(json.dumps(dump_council_state(state), ensure_ascii=False, indent=2) + "\n")
     return path
 
 
@@ -50,21 +42,17 @@ def _section(title: str, style: str) -> Panel:
     return Panel(Text(title, style="bold"), border_style=style)
 
 
-def inputs_section(state: PipelineState) -> list[RenderableType]:
+def inputs_section(state: AnalystState) -> list[RenderableType]:
     meta, inputs = state["meta"], state.get("inputs")
     table = Table(show_header=False, box=None, padding=(0, 2))
     table.add_row("Run", meta.run_id)
     if inputs is not None:
-        as_of = f" (as of {inputs.prices_as_of})" if inputs.prices_as_of else ""
-        table.add_row("Price indicators", f"{len(inputs.prices)}{as_of}")
-        table.add_row("News items", str(len(inputs.news)))
-        table.add_row("Fundamental figures", str(len(inputs.fundamentals)))
         for gap in inputs.gaps:
             table.add_row(Text(f"Gap in {gap.kind}", style="yellow"), gap.reason)
     return [_section("I. Inputs", "cyan"), Panel(table, border_style="blue")]
 
 
-def reports_section(state: PipelineState) -> list[RenderableType]:
+def reports_section(state: AnalystState) -> list[RenderableType]:
     reports = state.get("reports") or {}
     if not reports:
         return []
@@ -77,31 +65,8 @@ def reports_section(state: PipelineState) -> list[RenderableType]:
     return out
 
 
-def debate_section(state: PipelineState) -> list[RenderableType]:
-    turns = state.get("debate") or []
-    if not turns:
-        return []
-    out: list[RenderableType] = [_section("III. Debate", "magenta")]
-    for turn in turns:
-        title = f"{LABELS[turn.side]}, round {turn.round}"
-        style = "green" if turn.side == roles.BULL else "red"
-        out.append(Panel(Markdown(turn.text), title=title, border_style=style))
-    return out
-
-
-def decision_section(state: PipelineState) -> list[RenderableType]:
-    decision, meta = state.get("decision"), state["meta"]
-    out: list[RenderableType] = [_section("IV. Research manager", "green")]
-    if decision is None:
-        out.append(Panel(Text(f"No rating: {meta.failure}", style="bold red"), border_style="red"))
-        return out
-    parts = [*_rating_parts(decision), *_notes(decision)]
-    out.append(Panel(Group(*parts), border_style="green"))
-    return out
-
-
 def _rating_parts(decision) -> list[RenderableType]:
-    """Rating, confidence, evidence and rationale: the research manager's or the chair's."""
+    """Rating, confidence, evidence and rationale: the chair's."""
     head = Text.assemble(
         (decision.rating, RATING_STYLES.get(decision.rating, "bold")),
         f"   confidence {decision.confidence:.2f}",
@@ -115,18 +80,6 @@ def _rating_parts(decision) -> list[RenderableType]:
 
 def _notes(decision) -> list[RenderableType]:
     return [Text(f"Note: {note}", style="yellow") for note in decision.notes]
-
-
-def full_report(state: PipelineState) -> list[RenderableType]:
-    return [
-        *inputs_section(state),
-        *reports_section(state),
-        *debate_section(state),
-        *decision_section(state),
-    ]
-
-
-# --- a council run (docs/specs/13, task 14.7) ---
 
 
 def _percent(log_excess: float) -> str:

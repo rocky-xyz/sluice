@@ -1,10 +1,8 @@
-import json
-
 from rich.console import Console
 
-from sluice.agents.state import Gap, Inputs, Report, Turn
-from sluice.session.report import full_report, save
-from tests.session.test_panel import decision, meta
+from sluice.agents.state import Gap, Inputs, Meta, Report
+from sluice.session.report import inputs_section, reports_section
+from tests.session.test_panel import RUNNING
 
 
 def text_of(parts) -> str:
@@ -14,44 +12,32 @@ def text_of(parts) -> str:
     return console.export_text()
 
 
-def state(**overrides):
-    base = {
-        "meta": meta(),
-        "inputs": Inputs(gaps=[Gap(kind="fundamentals", reason="no statements")]),
-        "reports": {"news": Report(text="**Key events**\n1. Demand is strong [N1]."),
-                    "market": Report(text="Trend is up [P:ret_5d].")},
-        "debate": [Turn(round=1, side="bull", text="It will rise."),
-                   Turn(round=1, side="bear", text="It will fall.")],
-        "decision": decision("overweight"),
-        "usage": [],
-    }
-    return base | overrides
+def meta() -> Meta:
+    return Meta(
+        run_id="NVDA_x", ticker="NVDA", decision_time=RUNNING, mode="adhoc",
+        config_version="t1", config_digest="abc12345", repeat=0,
+    )  # fmt: skip
 
 
-def test_the_report_has_its_four_sections_in_order():
-    text = text_of(full_report(state()))
-    order = ["I. Inputs", "Gap in fundamentals", "II. Analyst reports", "Market analyst",
-             "News analyst", "Key events", "III. Debate", "Bull, round 1", "Bear, round 1",
-             "IV. Research manager", "overweight", "confidence 0.60", "Demand is strong.",
-             "N1", "Two-way risk."]  # fmt: skip
+def test_the_inputs_section_names_the_run_and_its_gaps():
+    gap = Gap(kind="fundamentals", reason="fetch failed: rate or daily limit reached")
+    text = text_of(inputs_section({"meta": meta(), "inputs": Inputs(gaps=[gap])}))
+    order = ["I. Inputs", "Run", "NVDA_x", "Gap in fundamentals", "rate or daily limit"]
     at = 0
     for part in order:  # each one after the one before
         at = text.index(part, at)
-    assert "**" not in text  # Markdown is rendered, not shown raw
+    # the analysts fetch with tools: no counts of prefetched data, which would read 0
+    assert "News items" not in text and "Price indicators" not in text
 
 
-def test_a_run_without_a_rating_says_why():
-    text = text_of(full_report(state(decision=None, meta=meta("failed", "bear gave up"))))
-    assert "No rating: bear gave up" in text
-
-
-def test_a_run_without_debate_leaves_its_section_out():
-    assert "III. Debate" not in text_of(full_report(state(debate=[])))
-
-
-def test_the_whole_state_is_saved_under_its_run_id(tmp_path):
-    path = save(state(), tmp_path)
-    assert path == tmp_path / "NVDA_x.json"
-    saved = json.loads(path.read_text())
-    assert saved["decision"]["rating"] == "overweight"
-    assert saved["meta"]["run_id"] == "NVDA_x"
+def test_the_reports_come_in_the_fixed_order_with_markdown_rendered():
+    reports = {
+        "news": Report(text="**Key events**\n1. Demand is strong [N1]."),
+        "market": Report(text="Trend is up [P:ret_5d]."),
+    }
+    text = text_of(reports_section({"meta": meta(), "reports": reports}))
+    at = 0
+    for part in ["II. Analyst reports", "Market analyst", "News analyst", "Key events"]:
+        at = text.index(part, at)
+    assert "**" not in text
+    assert reports_section({"meta": meta()}) == []

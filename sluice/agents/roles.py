@@ -1,25 +1,24 @@
+"""What the council's analysts and later roles share: names, lines, prompts and checks.
+
+The analysts' tool results are laid out by `_price_line`, `_news_line` and
+`_figure_line`; what comes after the analysts reads their reports through
+`reports_prompt` and may cite only what `citable_refs` allows.
+"""
+
 from datetime import datetime
 
 from sluice.agents.config import ANALYST_KEYS, PipelineConfig
-from sluice.agents.llm import CachedLLM, LLMError, LLMRequest, LLMResponse, Message
+from sluice.agents.llm import LLMError, LLMResponse
 from sluice.agents.state import (
     Call,
-    Decision,
-    FollowUp,
     FundamentalInput,
     Inputs,
-    ManagerAnswer,
     Meta,
     NewsInput,
-    PipelineState,
     PriceInput,
     Report,
-    Side,
     ToolUse,
-    Turn,
-    Verdict,
     cited_refs,
-    malformed_citations,
 )
 from sluice.news.timeutil import ET
 from sluice.universe import UNIVERSE
@@ -27,12 +26,10 @@ from sluice.universe import UNIVERSE
 MARKET_ANALYST = "market_analyst"
 NEWS_ANALYST = "news_analyst"
 FUNDAMENTALS_ANALYST = "fundamentals_analyst"
-BULL = "bull"
-BEAR = "bear"
-RESEARCH_MANAGER = "research_manager"
 OUTSIDE_UNIVERSE = "Outside the studied universe: there is no backtest evidence for this ticker."
 # Each analyst and the channel key of its report.
 ANALYSTS = {MARKET_ANALYST: "market", NEWS_ANALYST: "news", FUNDAMENTALS_ANALYST: "fundamentals"}
+
 
 PRICE_LABELS = {
     "ret_5d": "return over the last 5 trading days",
@@ -57,6 +54,8 @@ PRICE_LABELS = {
     "kdj_k": "KDJ K line (9, 3, 3; 0 to 100)",
     "kdj_d": "KDJ D line (9, 3, 3; 0 to 100)",
 }
+
+
 FIGURE_LABELS = {
     "revenue": "revenue",
     "revenue_yoy": "revenue, change from the same quarter a year earlier",
@@ -102,54 +101,6 @@ def _failed(meta: Meta, role: str, error: LLMError, model: str) -> dict:
     }
 
 
-def _request(config: PipelineConfig, role: str, user: str, json_mode: bool = False) -> LLMRequest:
-    return LLMRequest(
-        model=config.models[role],
-        messages=(
-            Message(role="system", content=config.prompts[role].strip()),
-            Message(role="user", content=user),
-        ),
-        temperature=config.temperature,
-        json_mode=json_mode,
-    )
-
-
-def _analyst(
-    state: PipelineState,
-    llm: CachedLLM,
-    config: PipelineConfig,
-    role: str,
-    known: set[str],
-    prompt: str,
-    nothing: str,
-) -> dict:
-    """Writes one report that cites what it was shown. No call when it was shown nothing.
-
-    `known` holds the reference ids in `prompt`: the only ones this analyst may cite.
-    """
-    meta, key = state["meta"], ANALYSTS[role]
-    if not known:
-        return {"reports": {key: Report(text=nothing, no_data=True)}}
-
-    def check(answer: LLMResponse) -> Report:
-        text = answer.text.strip()
-        if malformed := malformed_citations(text):
-            raise ValueError(f"the report has malformed citations: {malformed}")
-        cited = cited_refs(text)
-        if not cited:
-            raise ValueError("the report cites no reference id")
-        if unknown := sorted(cited - known):
-            raise ValueError(f"the report cites ids that were not given: {unknown}")
-        return Report(text=text)
-
-    request = _request(config, role, prompt)
-    try:
-        report, answers = llm.complete_checked(request, check, meta.repeat, config.retries)
-    except LLMError as error:
-        return _failed(meta, role, error, request.model)
-    return {"reports": {key: report}, "usage": _calls(role, request.model, answers)}
-
-
 def _price_line(item: PriceInput) -> str:
     if item.name.startswith(("rsi_", "kdj_")):
         shown = f"{item.value:.1f}"
@@ -164,20 +115,6 @@ def _price_line(item: PriceInput) -> str:
     return f"[{item.ref}] {PRICE_LABELS.get(item.name, item.name)}: {shown}"
 
 
-def market_prompt(meta: Meta, inputs: Inputs) -> str:
-    header = f"{_header(meta)}\nIndicators as of the close of {inputs.prices_as_of}:"
-    return "\n".join([header, *(_price_line(item) for item in inputs.prices)])
-
-
-def market_analyst(state: PipelineState, llm: CachedLLM, config: PipelineConfig) -> dict:
-    meta, inputs = state["meta"], state["inputs"]
-    known = {item.ref for item in inputs.prices}
-    nothing = "No price data was available."
-    return _analyst(
-        state, llm, config, MARKET_ANALYST, known, market_prompt(meta, inputs), nothing
-    )
-
-
 def _news_line(item: NewsInput) -> str:
     facts = [_eastern(item.published_at), item.publisher or "publisher unknown"]
     if item.session:
@@ -188,19 +125,6 @@ def _news_line(item: NewsInput) -> str:
     if item.summary:
         lines.append(item.summary)
     return "\n".join(lines)
-
-
-def news_prompt(meta: Meta, inputs: Inputs) -> str:
-    head = [_header(meta), "News items:"]
-    return "\n\n".join(["\n\n".join(head), *(_news_line(item) for item in inputs.news)])
-
-
-def news_analyst(state: PipelineState, llm: CachedLLM, config: PipelineConfig) -> dict:
-    meta, inputs = state["meta"], state["inputs"]
-    known = {item.ref for item in inputs.news}
-    return _analyst(
-        state, llm, config, NEWS_ANALYST, known, news_prompt(meta, inputs), "No news was available."
-    )
 
 
 def _figure_line(item: FundamentalInput) -> str:
@@ -217,38 +141,18 @@ def _figure_line(item: FundamentalInput) -> str:
     return f"[{item.ref}] {FIGURE_LABELS.get(base, base)}, {period} {item.quarter_end}: {shown}"
 
 
-def fundamentals_prompt(meta: Meta, inputs: Inputs) -> str:
-    header = f"{_header(meta)}\nFigures from the published financial statements:"
-    return "\n".join([header, *(_figure_line(item) for item in inputs.fundamentals)])
-
-
-def fundamentals_analyst(state: PipelineState, llm: CachedLLM, config: PipelineConfig) -> dict:
-    meta, inputs = state["meta"], state["inputs"]
-    known = {item.ref for item in inputs.fundamentals}
-    nothing = "No financial statements were available."
-    return _analyst(
-        state, llm, config, FUNDAMENTALS_ANALYST, known, fundamentals_prompt(meta, inputs), nothing
-    )
-
-
 def has_data(reports: dict[str, Report]) -> bool:
     return any(not report.no_data for report in reports.values())
 
 
-def citable_refs(
-    inputs: Inputs,
-    reports: dict[str, Report],
-    retrieved: list[ToolUse] | None = None,
-    followups: list[FollowUp] | None = None,
-) -> set[str]:
-    """What roles after the analysts may cite: ids that a report or an addendum cites.
+def citable_refs(reports: dict[str, Report], retrieved: list[ToolUse] | None = None) -> set[str]:
+    """What roles after the analysts may cite: ids that a report cites and a tool returned.
 
-    Reports were checked against the inputs, or against what the analysts' tools
-    returned (tasks 9.4, 9.5), so these all exist there.
+    Reports were checked against what the analysts' tools returned (docs/specs/08),
+    so these all exist there.
     """
-    known = inputs.refs() | {ref for use in retrieved or [] for ref in use.refs}
-    texts = [r.text for r in reports.values()] + [f.answer for f in followups or [] if f.answered]
-    return set().union(*(cited_refs(text) for text in texts)) & known
+    known = {ref for use in retrieved or [] for ref in use.refs}
+    return set().union(*(cited_refs(r.text) for r in reports.values())) & known
 
 
 def absent_analysts(config: PipelineConfig) -> list[str]:
@@ -256,14 +160,8 @@ def absent_analysts(config: PipelineConfig) -> list[str]:
     return [key for key in ANALYST_KEYS if key not in config.selected_analysts]
 
 
-def reports_prompt(
-    meta: Meta,
-    reports: dict[str, Report],
-    debate: list[Turn],
-    followups: list[FollowUp] | None = None,
-    absent: list[str] | None = None,
-) -> str:
-    """Reports, debate turns and follow-ups: nobody after the analysts sees their sources.
+def reports_prompt(meta: Meta, reports: dict[str, Report], absent: list[str] | None = None) -> str:
+    """The analysts' reports: nobody after the analysts sees their sources.
 
     `absent` names the analysts the config left out. Said outright, so that a missing
     news report is not read as there having been no news.
@@ -277,109 +175,7 @@ def reports_prompt(
     for name, report in sorted(reports.items()):
         marker = " (no data)" if report.no_data else ""
         parts.append(f"## {name} report{marker}\n{report.text}")
-    for turn in debate:
-        parts.append(f"## debate, round {turn.round}, {turn.side}\n{turn.text}")
-    for f in followups or []:
-        marker = "" if f.answered else " (not answered)"
-        parts.append(
-            f"## follow-up, round {f.round}, {f.analyst} analyst{marker}\n"
-            f"Question: {f.question}\nAnswer: {f.answer}"
-        )
     return "\n\n".join(parts)
-
-
-# Appended by code to the research manager's prompt in a config with tools (task 9.5), so
-# that the format stays with the check and only code needs to know the rounds left.
-FOLLOWUPS_OPEN = """
-
-Before deciding, you may send each analyst at most one question, which they answer with \
-their tools (at most {calls} more calls each), when a specific gap could change your rating. \
-To ask, add to your JSON object:
-  "followups": [{{"analyst": "market" | "news" | "fundamentals", "question": "one question"}}]
-Your rating, evidence and rationale are then kept as a preliminary view, and you decide again \
-after reading the answers. Leave "followups" out when the reports are enough."""
-FOLLOWUPS_CLOSED = """
-
-No more questions can be asked: give your final decision, without "followups"."""
-
-
-def followup_rounds_left(state: PipelineState, config: PipelineConfig) -> int:
-    if config.tools is None:
-        return 0
-    done = max((f.round for f in state.get("followups", [])), default=0)
-    return max(0, config.tools.followup_rounds - done)
-
-
-def debater(state: PipelineState, llm: CachedLLM, config: PipelineConfig, side: Side) -> dict:
-    """One turn of the debate: argues one side from the reports and the turns so far."""
-    meta, reports = state["meta"], state["reports"]
-    debate = state.get("debate", [])
-    round_number = sum(turn.side == side for turn in debate) + 1
-    citable = citable_refs(state["inputs"], reports, state.get("retrieved"))
-
-    def check(answer: LLMResponse) -> Turn:
-        text = answer.text.strip()
-        if malformed := malformed_citations(text):
-            raise ValueError(f"the turn has malformed citations: {malformed}")
-        cited = cited_refs(text)
-        if not cited:
-            raise ValueError("the turn cites no reference id")
-        if unknown := sorted(cited - citable):
-            raise ValueError(f"the turn cites ids that are not in the reports: {unknown}")
-        return Turn(round=round_number, side=side, text=text)
-
-    prompt = reports_prompt(meta, reports, debate, absent=absent_analysts(config))
-    request = _request(config, side, prompt)
-    try:
-        turn, answers = llm.complete_checked(request, check, meta.repeat, config.retries)
-    except LLMError as error:
-        return _failed(meta, side, error, request.model)
-    return {"debate": [turn], "usage": _calls(side, request.model, answers)}
-
-
-def research_manager(state: PipelineState, llm: CachedLLM, config: PipelineConfig) -> dict:
-    """Reads the reports, gives the rating. Its evidence may only cite what the reports cite.
-
-    In a config with tools it may first ask the analysts follow-up questions
-    (task 9.5): its answer is then kept as `preliminary` and the questions as
-    `pending`, and it is asked again once they are answered.
-    """
-    meta, inputs, reports = state["meta"], state["inputs"], state["reports"]
-    if not has_data(reports):
-        failure = f"{RESEARCH_MANAGER}: no report has any data"
-        return {"meta": meta.model_copy(update={"status": "failed", "failure": failure})}
-
-    followups = state.get("followups", [])
-    citable = citable_refs(inputs, reports, state.get("retrieved"), followups)
-    may_ask = followup_rounds_left(state, config) > 0
-
-    def check(answer: LLMResponse) -> ManagerAnswer:
-        verdict = ManagerAnswer.model_validate_json(answer.text)
-        used = {ref for evidence in verdict.evidence for ref in evidence.refs}
-        if unknown := sorted(used - citable):
-            raise ValueError(f"the evidence cites ids that are not in the reports: {unknown}")
-        if verdict.followups and not may_ask:
-            raise ValueError("no more follow-up questions can be asked; decide now")
-        return verdict
-
-    prompt = reports_prompt(
-        meta, reports, state.get("debate", []), followups, absent_analysts(config)
-    )
-    if may_ask:
-        prompt += FOLLOWUPS_OPEN.format(calls=config.tools.followup_calls)
-    elif followups:
-        prompt += FOLLOWUPS_CLOSED
-    request = _request(config, RESEARCH_MANAGER, prompt, json_mode=True)
-    try:
-        answer, answers = llm.complete_checked(request, check, meta.repeat, config.retries)
-    except LLMError as error:
-        return _failed(meta, RESEARCH_MANAGER, error, request.model)
-    usage = _calls(RESEARCH_MANAGER, request.model, answers)
-    verdict = Verdict(**answer.model_dump(exclude={"followups"}))
-    if answer.followups:  # a preliminary view; the analysts answer, then it decides again
-        return {"pending": answer.followups, "preliminary": verdict, "usage": usage}
-    notes = decision_notes(meta, inputs)
-    return {"decision": Decision(**verdict.model_dump(), notes=notes), "usage": usage}
 
 
 def decision_notes(meta: Meta, inputs: Inputs) -> list[str]:

@@ -1,4 +1,4 @@
-"""An analyst that fetches its own data with tools, within limits (tasks 9.4, 9.5).
+"""An analyst that fetches its own data with tools, within limits (task 9.4).
 
 docs/specs/08-agent-harness.md. The loop runs inside the analyst's node: the
 model is offered its own tools (`tools.ROLE_TOOLS`) until it writes its text
@@ -7,27 +7,15 @@ write. A text that cites nothing, cites malformed or unretrieved ids is sent
 back with what is wrong, tools still off, at most `retries` times. Every step's
 request holds the whole conversation so far, and tool results are fixed by the
 stores and the decision time, so a rerun replays every step from the cache.
-
-The same loop answers the research manager's follow-up questions, with fewer
-calls and the ids the analyst fetched for its report still citable. A
-follow-up that cannot be answered is noted as such; it does not fail the run.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from sluice.agents import tools
 from sluice.agents.config import PipelineConfig
 from sluice.agents.llm import CachedLLM, LLMError, LLMRequest, LLMResponse, Message
 from sluice.agents.roles import ANALYSTS, _calls, _failed
-from sluice.agents.state import (
-    FollowUp,
-    PipelineState,
-    Report,
-    ToolUse,
-    cited_refs,
-    malformed_citations,
-)
+from sluice.agents.state import AnalystState, Report, ToolUse, cited_refs, malformed_citations
 
 NO_DATA = {
     "market_analyst": "No price data was available.",
@@ -35,7 +23,6 @@ NO_DATA = {
     "fundamentals_analyst": "No financial statements were available.",
 }
 LIMIT_REACHED = "Error: the limit of tool calls is reached; write the report now."
-ROLE_OF = {key: role for role, key in ANALYSTS.items()}  # "news" -> "news_analyst"
 
 
 def report_problem(text: str, known: set[str]) -> str | None:
@@ -69,13 +56,10 @@ def converse(
     messages: list[Message],
     max_calls: int,
     repeat: int,
-    known: set[str] | None = None,
-    first_step: int = 1,
-    round_: int = 0,
 ) -> Conversation:
     """Run the tool loop from `messages` until an acceptable text, no data, or a failure."""
     out = Conversation()
-    known = set(known or ())
+    known: set[str] = set()
     offered = tools.specs(config, tools.ROLE_TOOLS[role])
     model, rules = config.models[role], ctx.rules
     messages = list(messages)
@@ -114,8 +98,8 @@ def converse(
                     result = tools.call(ctx, asked.name, asked.arguments)
                     out.uses.append(
                         ToolUse(
-                            role=role, step=first_step + len(out.uses), round=round_,
-                            tool=asked.name, arguments=result.arguments, refs=result.refs,
+                            role=role, step=len(out.uses) + 1, tool=asked.name,
+                            arguments=result.arguments, refs=result.refs,
                             notes=result.notes, error=result.error, items=result.items,
                         )
                     )  # fmt: skip
@@ -147,15 +131,15 @@ def converse(
         ]
 
 
-def _opening(config: PipelineConfig, role: str, ctx: tools.ToolContext, extra: str = ""):
+def _opening(config: PipelineConfig, role: str, ctx: tools.ToolContext):
     return [
         Message(role="system", content=config.prompts[role].strip()),
-        Message(role="user", content=tools.describe(ctx) + extra),
+        Message(role="user", content=tools.describe(ctx)),
     ]
 
 
 def tool_analyst(
-    state: PipelineState,
+    state: AnalystState,
     llm: CachedLLM,
     config: PipelineConfig,
     role: str,
@@ -175,46 +159,3 @@ def tool_analyst(
         "retrieved": talk.uses,
         "usage": _calls(role, model, talk.answers),
     }
-
-
-def answer_followups(
-    state: PipelineState,
-    llm: CachedLLM,
-    config: PipelineConfig,
-    context: Callable[[], tools.ToolContext],
-) -> dict:
-    """Each pending question, answered by its analyst in a short tool loop of its own."""
-    meta, rules = state["meta"], config.tools
-    round_ = max((f.round for f in state.get("followups", [])), default=0) + 1
-    answered, uses, usage = [], [], []
-    for question in state.get("pending", []):
-        role = ROLE_OF[question.analyst]
-        ctx = context()
-        before = [u for u in state.get("retrieved", []) if u.role == role]
-        report = state["reports"].get(question.analyst)
-        extra = (
-            f"\n\nYour report:\n{report.text if report else '(none)'}\n\n"
-            f"The research manager asks: {question.question}\n\n"
-            f"Use your tools if you need more data (at most {rules.followup_calls} more calls), "
-            "then answer in a short addendum that cites reference ids in square brackets."
-        )
-        talk = converse(
-            llm, config, role, ctx, _opening(config, role, ctx, extra), rules.followup_calls,
-            meta.repeat, known={r for u in before for r in u.refs},
-            first_step=len(before) + 1, round_=round_,
-        )  # fmt: skip
-        if talk.error is not None:
-            answer, ok = f"The analyst could not answer: {talk.error}", False
-        elif talk.no_data:
-            answer, ok = "No data was available to answer.", False
-        else:
-            answer, ok = talk.text, True
-        answered.append(
-            FollowUp(
-                round=round_, analyst=question.analyst, question=question.question,
-                answer=answer, answered=ok,
-            )
-        )  # fmt: skip
-        uses += talk.uses
-        usage += _calls(role, config.models[role], talk.answers)
-    return {"followups": answered, "pending": [], "retrieved": uses, "usage": usage}

@@ -83,7 +83,7 @@ def scenarios_text(bands: Bands) -> str:
 
 def member_prompt(meta: Meta, reports: dict[str, Report], bands: Bands, absent: list[str]) -> str:
     """The reports and the scenarios: nothing from the other members."""
-    return f"{roles.reports_prompt(meta, reports, [], None, absent)}\n\n{scenarios_text(bands)}"
+    return f"{roles.reports_prompt(meta, reports, absent)}\n\n{scenarios_text(bands)}"
 
 
 def _refs(refs: list[str]) -> str:
@@ -124,7 +124,7 @@ def chair_prompt(
     )
     return "\n\n".join(
         [
-            roles.reports_prompt(meta, reports, [], None, absent),
+            roles.reports_prompt(meta, reports, absent),
             scenarios_text(bands),
             "## Panel",
             *panel,
@@ -172,8 +172,8 @@ def member_node(deps: CouncilDeps, member: str):
     role = member_node_name(member)
 
     def node(state: CouncilState) -> dict:
-        meta, inputs, reports = state["meta"], state["inputs"], state["reports"]
-        citable = roles.citable_refs(inputs, reports, state.get("retrieved"))
+        meta, reports = state["meta"], state["reports"]
+        citable = roles.citable_refs(reports, state.get("retrieved"))
 
         def check(answer: LLMResponse) -> MemberView:
             view = MemberView.model_validate_json(answer.text)
@@ -228,7 +228,7 @@ def chair_node(deps: CouncilDeps):
 
     def node(state: CouncilState) -> dict:
         meta, inputs, reports = state["meta"], state["inputs"], state["reports"]
-        citable = roles.citable_refs(inputs, reports, state.get("retrieved"))
+        citable = roles.citable_refs(reports, state.get("retrieved"))
 
         def check(answer: LLMResponse) -> ChairAnswer:
             decision = ChairAnswer.model_validate_json(answer.text)

@@ -15,6 +15,7 @@ from sluice.session import run as session
 from sluice.session.flow import Plan
 from sluice.session.panel import Board, council_steps, model_name
 from sluice.session.report import council_report, save_council
+from tests.agents.fakes import CLOSE, CONFIG
 from tests.agents.test_council import (
     COUNCIL,
     MEMBERS,
@@ -24,7 +25,6 @@ from tests.agents.test_council import (
     go,
     stocked,  # noqa: F401
 )
-from tests.agents.test_pipeline import CLOSE, CONFIG
 from tests.session.test_report import text_of
 
 SHIPPED = Path(__file__).parents[2] / "configs"
@@ -151,7 +151,7 @@ def test_short_model_names(name, short):
 
 
 def _board():
-    return Board("sluice · NVDA", CONFIG, Tally(), steps=council_steps(COUNCIL, CONFIG))
+    return Board("sluice · NVDA", council_steps(COUNCIL, CONFIG), Tally())
 
 
 def test_a_council_run_moves_every_step_along(stocked, tmp_path):  # noqa: F811
@@ -286,7 +286,7 @@ def test_the_history_is_not_checked_for_the_benchmark(root):
 
 def _prices(tmp_path, days: int):
     from sluice.prices.store import PriceStore
-    from tests.agents.test_pipeline import DAY
+    from tests.agents.fakes import DAY
     from tests.prices.series import series
 
     store = PriceStore(tmp_path / "prices.db")

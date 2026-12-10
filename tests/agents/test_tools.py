@@ -9,7 +9,7 @@ from sluice.agents.tools import ToolContext, call, specs
 from sluice.fundamentals.store import FundamentalsStore
 from sluice.news.store import NewsStore
 from sluice.prices.store import PriceStore
-from tests.agents.test_pipeline import CLOSE, CONFIG, DAY, article
+from tests.agents.fakes import CLOSE, CONFIG, DAY, article
 from tests.fundamentals.statements import stock
 from tests.prices.series import series
 

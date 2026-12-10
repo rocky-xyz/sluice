@@ -1,9 +1,9 @@
 """One run of a terminal session: the live panel while it goes, the report after (docs/specs/12).
 
 `listener` picks how events are shown: the panel, or one line each when the
-terminal is too small for it. `execute` runs the graph, telling the panel
-first what a checkpoint already holds. `finish` prints the report, saves the
-state and says what was spent.
+terminal is too small for it. `execute_run` runs the graph, telling the panel
+first what a checkpoint already holds. `finish_council` prints the report,
+saves the state and says what was spent.
 """
 
 from collections.abc import Callable
@@ -15,14 +15,11 @@ from rich.console import Console
 from rich.live import Live
 
 from sluice.agents import council_archive
-from sluice.agents.config import CouncilConfig, PipelineConfig
+from sluice.agents.config import CouncilConfig
 from sluice.agents.events import Event, OnEvent
-from sluice.agents.graph import run
-from sluice.agents.state import PipelineState, RunMode, make_run_id
 from sluice.costs import spend
 from sluice.session.panel import MIN_SIZE, Board
-from sluice.session.report import SESSIONS, council_report, full_report, save, save_council
-from sluice.universe import canonical
+from sluice.session.report import SESSIONS, council_report, save_council
 
 
 def fits(console: Console) -> bool:
@@ -40,28 +37,6 @@ def listener(board: Board, console: Console, live: bool) -> OnEvent:
             console.print(line, markup=False)
 
     return print_lines
-
-
-def execute(
-    graph: CompiledStateGraph,
-    config: PipelineConfig,
-    ticker: str,
-    decision_time: datetime,
-    mode: RunMode,
-    board: Board,
-    console: Console,
-    live: bool,
-) -> PipelineState:
-    """Run once; a run the checkpoint holds shows its finished steps as stored."""
-    run_id = make_run_id(canonical(ticker), decision_time, config.version, config.digest, 0)
-    return execute_run(
-        graph,
-        run_id,
-        lambda: run(graph, config, ticker, decision_time, mode=mode),
-        board,
-        console,
-        live,
-    )
 
 
 def execute_run(
@@ -88,12 +63,6 @@ def execute_run(
         return start()
     with Live(get_renderable=board.render, console=console, refresh_per_second=4, screen=False):
         return start()
-
-
-def finish(state: PipelineState, board: Board, console: Console, root: Path = SESSIONS) -> bool:
-    """Print the report and save the state; True when the run gave a rating."""
-    _close(full_report(state), save(state, root), board, console)
-    return state.get("decision") is not None
 
 
 def finish_council(

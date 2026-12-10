@@ -71,7 +71,7 @@ class MemberView(BaseModel):
 
 
 class ChairAnswer(Verdict):
-    """What the chair must answer with: a rating as the research manager's, and the panel."""
+    """What the chair must answer with: a rating, its evidence, and the panel's view."""
 
     consensus: str = Field(min_length=1)
     disagreements: str = Field(min_length=1)
