@@ -20,6 +20,9 @@ news_app = typer.Typer(help="News collection and storage.", no_args_is_help=True
 app.add_typer(news_app, name="news", rich_help_panel=DATA)
 fundamentals_app = typer.Typer(help="Financial statements.", no_args_is_help=True)
 app.add_typer(fundamentals_app, name="fundamentals", rich_help_panel=DATA)
+COUNCIL = "Council"
+council_app = typer.Typer(help="The council's forward test.", no_args_is_help=True)
+app.add_typer(council_app, name="council", rich_help_panel=COUNCIL)
 
 
 def _version(value: bool) -> None:
@@ -170,6 +173,51 @@ def _stopped() -> None:
     again += "already received come from the cache without paying again."
     typer.echo(f"Stopped. {again}", err=True)
     raise typer.Exit(code=130) from None
+
+
+@council_app.command("score")
+def council_score(
+    council: Annotated[
+        str | None,
+        typer.Option("--council", help="Council version; default: the one council/CURRENT names."),
+    ] = None,
+    archive: Annotated[
+        Path, typer.Option("--archive", help="The archive of council runs.")
+    ] = Path("data/local/council/archive.jsonl"),
+    out: Annotated[
+        Path, typer.Option("--out", help="Where the Markdown report is written.")
+    ] = Path("data/local/council/scores.md"),
+    prices_db: Annotated[
+        Path, typer.Option("--prices", help="The price store; missing days come from Yahoo.")
+    ] = Path("data/local/prices.db"),
+) -> None:
+    """Score archived council runs whose ten days are over, against two baselines. Calls no model."""
+    from datetime import UTC, datetime
+
+    from sluice.agents import council_score as cs
+    from sluice.agents.config import current_council, load_council
+    from sluice.prices.store import PriceStore
+    from sluice.prices.yahoo import fetch_bars
+    from sluice.session import score_report
+
+    config = load_council(council or current_council())
+    label = f"{config.version}-{config.digest}"
+    runs, malformed = cs.read_archive(archive)
+    now = datetime.now(UTC)
+    with PriceStore(prices_db, fetch=fetch_bars) as prices:
+        scores = cs.score(runs, prices, now, config.version, config.digest)
+    scores.malformed = malformed
+    console = Console()
+    if not scores.scored and not scores.pending:
+        console.print(f"No archived runs of council {label} in {archive} to score.", markup=False)
+        for line in score_report.headline(scores, label)[1:]:
+            console.print(line, markup=False)
+        return
+    for part in score_report.terminal(scores, label):
+        console.print(part)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(score_report.markdown(scores, label, now))
+    console.print(f"Written to {out}", markup=False)
 
 
 @fundamentals_app.command("fetch")

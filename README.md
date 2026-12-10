@@ -100,6 +100,7 @@ sluice news collect --tickers NVDA,AMD   # or for chosen tickers
 sluice news collect --source all         # Yahoo Finance and Finnhub (needs FINNHUB_API_KEY)
 sluice news import                       # rebuild the store from the raw archive
 sluice fundamentals fetch                # quarterly statements from Alpha Vantage (resumable; 25 calls a day)
+sluice council score                     # score archived runs whose ten days are over (calls no model)
 ```
 
 `sluice` on its own shows a welcome page, asks for a ticker, summarises the
@@ -123,6 +124,26 @@ off-peak price by the hour in Beijing, cached answers free). A terminal smaller
 than 80x24 gets one line per event instead. Afterwards it prints the run and the
 gaps in its data, the analysts' reports, the members' scenarios and the chair's
 rating, and saves the full state as JSON under `data/local/sessions/`.
+
+## Scoring the council
+
+The council cannot be backtested, so it is tested forward: every successful run
+is archived, and `sluice council score` scores the runs whose window has
+closed, from the archive and stored prices alone. The outcome is measured as
+the bands are: the log excess return over SPY from the open after the decision
+to the tenth session's close, and which band it lands in. Each run is scored
+for the pooled view, each member and two baselines that use no model: one third
+each, and a normal distribution with the spread of the stock's last 20 daily
+excess returns, which is the bar to beat. The main measure is the ranked
+probability score (RPS, lower is better; it treats down < base < up as ordered),
+with the log score next to it. A forecaster's edge over the volatility baseline
+comes with a 90% interval from redrawing whole decision days, since stocks
+decided on one day share that day's market; with fewer than 20 decision days
+the report says the numbers are noise. The chair's rating is checked for
+direction (buy and overweight are right when the stock beats SPY, underweight
+and sell when it trails; hold is not counted). The report is printed and
+written to `data/local/council/scores.md`; runs whose window is still open are
+listed with the time they can be scored.
 
 ## Data
 
