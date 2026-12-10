@@ -25,7 +25,7 @@ from sluice.agents.events import Event, JevCalled, LLMCalled
 
 BEIJING = ZoneInfo("Asia/Shanghai")
 # Dollars per million tokens (input, output) at peak hours, from DeepSeek's price list on
-# 2026-10-14 (moved here from sluice.agents.batch).
+# 2026-10-14.
 PEAK_PRICES = {"deepseek-flash": (0.3, 1.2), "deepseek-v4-pro": (1.32, 3.96)}
 OFF_PEAK = 0.5  # share of the list price outside peak hours; DeepSeek only
 # Dollars per million tokens (input, output) whatever the hour: the council's Claude chair and

@@ -146,7 +146,7 @@ class PipelineConfig(BaseModel):
         return tuple(key for key in ANALYST_KEYS if key in chosen)
 
 
-def load_config(version: str = "v1", root: Path = CONFIG_ROOT) -> PipelineConfig:
+def load_config(version: str, root: Path = CONFIG_ROOT) -> PipelineConfig:
     """Read `<root>/pipeline/<version>.toml`. A misspelt or unknown key is an error."""
     raw = (root / "pipeline" / f"{version}.toml").read_bytes()
     return PipelineConfig(

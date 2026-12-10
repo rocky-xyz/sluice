@@ -329,8 +329,8 @@ def test_a_failed_run_stays_failed_when_updates_are_merged():
 
 
 def test_the_shipped_config_loads():
-    config = load_config("v1", Path(__file__).parents[2] / "configs")
-    assert config.version == "v1"
+    config = load_config("v3", Path(__file__).parents[2] / "configs")
+    assert config.version == "v3"
     assert set(config.models) == set(config.prompts) == {
         "market_analyst", "news_analyst", "fundamentals_analyst", "bull", "bear", "research_manager",
     }  # fmt: skip
@@ -342,7 +342,7 @@ def test_the_shipped_config_loads():
 
 
 def test_an_edited_config_has_another_digest_and_unknown_keys_are_refused(tmp_path):
-    source = (Path(__file__).parents[2] / "configs/pipeline/v1.toml").read_text()
+    source = (Path(__file__).parents[2] / "configs/pipeline/v3.toml").read_text()
     folder = tmp_path / "pipeline"
     folder.mkdir()
     (folder / "v1.toml").write_text(source)
@@ -370,7 +370,7 @@ def configured(**changes) -> PipelineConfig:
 
 
 @pytest.mark.parametrize("version, digest", [
-    ("v1", "97b47162"), ("v2", "ed2e4c63"), ("v3", "49da8839"),
+    ("v3", "49da8839"),
 ])  # fmt: skip
 def test_the_shipped_configs_keep_their_digests_and_choose_everything(version, digest):
     config = load_config(version, Path(__file__).parents[2] / "configs")
@@ -381,7 +381,9 @@ def test_the_shipped_configs_keep_their_digests_and_choose_everything(version, d
 
 
 def test_analysts_and_indicators_are_read_from_the_file(tmp_path):
-    source = (Path(__file__).parents[2] / "configs/pipeline/v1.toml").read_text()
+    shipped = (Path(__file__).parents[2] / "configs/pipeline/v3.toml").read_text()
+    # without [tools]: a config whose analysts use tools takes them all
+    source = re.sub(r"\[tools\].*?(?=\[prompts\])", "", shipped, flags=re.DOTALL)
     folder = tmp_path / "pipeline"
     folder.mkdir()
     picked = source.replace(
