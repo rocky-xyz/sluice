@@ -1,5 +1,7 @@
 import re
 
+import pytest
+import typer
 from typer.testing import CliRunner
 
 from sluice import cli
@@ -16,27 +18,27 @@ def unstyle(text: str) -> str:
 
 
 def test_sluice_alone_without_a_terminal_shows_the_help():
-    result = runner.invoke(cli.app, [])
+    result = runner.invoke(cli.app, [], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     assert "Run `sluice` alone in a terminal" in unstyle(result.output)
 
 
-def test_the_developer_session_without_a_terminal_also_shows_the_help():
+def test_the_developer_session_is_gone():
     result = runner.invoke(cli.app, ["--dev"])
-    assert result.exit_code == 0
-    assert "sluice --dev" in unstyle(result.output)
+    assert result.exit_code == 2
+    assert "No such option" in unstyle(result.output)
 
 
-def test_the_help_groups_the_other_commands():
-    result = runner.invoke(cli.app, ["--help"], env={"COLUMNS": "120"})
-    assert result.exit_code == 0
-    output = unstyle(result.output)
-    research = output.index("Research")
-    data = output.index("Data")
-    for name in ("batch", "evaluate", "score-reports", "evolve", "patterns", "calibration"):
-        assert research < output.index(f" {name} ") < data, name
-    for name in ("news", "fundamentals", "score "):
-        assert output.index(f" {name}", data) > data, name
+def test_a_missing_key_stops_the_session_before_any_question(monkeypatch, capsys):
+    for key in ("DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    asked = []
+    monkeypatch.setattr("sluice.session.flow.ask", lambda *a, **k: asked.append(1))
+    with pytest.raises(typer.Exit) as stopped:
+        cli._session()
+    assert stopped.value.exit_code == 2
+    assert "Cannot run the council: ANTHROPIC_API_KEY" in capsys.readouterr().err
+    assert asked == []
 
 
 def test_analyze_and_configure_are_gone():

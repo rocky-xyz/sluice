@@ -47,52 +47,40 @@ def text_of_board(b: Board) -> str:
 # --- offering the council ---
 
 
-def test_with_every_key_the_current_council_is_offered(root):
-    council_config, pipeline = flow.offer_council("NVDA", KEYS, root)
+def test_with_every_key_the_current_council_runs(root):
+    council_config, pipeline = flow.load_current(KEYS, root)
     assert council_config.version == "v1"
     assert pipeline.version == council_config.pipeline == "v3"
 
 
 def test_a_missing_key_names_what_is_missing(root):
     keys = {"DEEPSEEK_API_KEY": "d", "OPENROUTER_API_KEY": " "}
-    reason = flow.offer_council("NVDA", keys, root)
+    reason = flow.load_current(keys, root)
     assert reason == "ANTHROPIC_API_KEY, OPENROUTER_API_KEY not set (put them in .env)"
 
 
 def test_the_benchmark_itself_gets_no_council(root):
-    assert "benchmark" in flow.offer_council("spy", KEYS, root)
+    council_config, _ = flow.load_current(KEYS, root)
+    assert "benchmark" in flow.council_problem("spy", council_config)
+    assert flow.council_problem("NVDA", council_config) is None
 
 
-def test_without_a_council_config_none_is_offered(root):
+def test_without_a_council_config_none_runs(root):
     shutil.rmtree(root / "council")
-    assert flow.offer_council("NVDA", KEYS, root).startswith("no council config to run")
+    assert flow.load_current(KEYS, root).startswith("no council config to run")
 
 
-def test_the_council_list_line_and_summary(root):
+def test_the_council_summary(root):
     council_config = load_council("v1", root)
-    assert flow.council_line(council_config) == (
-        "gemini · qwen · deepseek → chair opus-5-5 (pipeline v3)"
-    )
-    plan = Plan("NVDA", "adhoc", None, "v3", "v1")
+    plan = Plan("NVDA", "v1")
     estimate = council_estimate(council_config.members.values(), council_config.chair.model, [])
     pipeline = load_config("v3", root)
     text = text_of([flow.council_summary(plan, council_config, pipeline, estimate)])
     assert "not backtested" in text
     assert "member qwen: qwen4-max" in text and "chair: opus-5-5, effort high" in text
     assert "analysts not included" in text
-
-
-def test_councils_are_not_pipeline_configs(root):
-    assert "v1" in flow.council_names(root)
-    assert all(not name.startswith("council") for name in flow.config_names(root))
-
-
-def test_a_remembered_council_comes_back_and_a_pipeline_pick_forgets_it(root, tmp_path):
-    path = tmp_path / "last.json"
-    flow.save_last(Plan("NVDA", "adhoc", None, "v3", "v1"), True, path)
-    assert flow.load_last(path, root)["council"] == "v1"
-    flow.save_last(Plan("NVDA", "adhoc", None, "v3"), True, path)
-    assert "council" not in json.loads(path.read_text())
+    assert "v3-" in text and "market+news+fundamentals · 11 indicators · tools" in text
+    assert "round" not in text
 
 
 # --- the estimate ---
@@ -283,15 +271,16 @@ def test_the_report_names_each_member_by_the_chair_s_label(stocked, tmp_path):  
 # --- 14.8: history checked before asking, estimate from archived runs ---
 
 
-def test_a_short_history_is_why_no_council_is_offered(root):
-    offer = flow.offer_council("ANT", KEYS, root, history=lambda council: "too short")
-    assert offer == "too short"
-    assert isinstance(flow.offer_council("NVDA", KEYS, root, history=lambda c: None), tuple)
+def test_a_short_history_is_why_the_council_cannot_run(root):
+    council_config, _ = flow.load_current(KEYS, root)
+    assert flow.council_problem("ANT", council_config, lambda council: "too short") == "too short"
+    assert flow.council_problem("NVDA", council_config, lambda council: None) is None
 
 
-def test_the_history_is_not_checked_when_a_key_is_missing(root):
+def test_the_history_is_not_checked_for_the_benchmark(root):
+    council_config, _ = flow.load_current(KEYS, root)
     asked = []
-    flow.offer_council("NVDA", {}, root, history=lambda c: asked.append(c) or None)
+    flow.council_problem("SPY", council_config, lambda c: asked.append(c) or None)
     assert asked == []
 
 

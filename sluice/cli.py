@@ -13,8 +13,8 @@ from sluice.universe import COMPANIES, UNIVERSE
 
 RESEARCH, DATA = "Research", "Data"  # the groups of `sluice --help`
 app = typer.Typer(
-    help="Multi-agent equity research pipeline. Run `sluice` alone in a terminal to analyse "
-    "a stock now; `sluice --dev` also backtests a past close and picks or builds a config."
+    help="Multi-agent equity research with a multi-model council. Run `sluice` alone in a "
+    "terminal to analyse a stock now."
 )
 news_app = typer.Typer(help="News collection and storage.", no_args_is_help=True)
 app.add_typer(news_app, name="news", rich_help_panel=DATA)
@@ -40,9 +40,6 @@ def main(
     version: bool = typer.Option(
         False, "--version", callback=_version, is_eager=True, help="Show the version and exit."
     ),
-    dev: bool = typer.Option(
-        False, "--dev", help="Developer session: backtest a past close, pick or build a config."
-    ),
 ) -> None:
     load_dotenv()  # API keys live in a local .env; real environment variables win
     if ctx.invoked_subcommand is not None:
@@ -52,7 +49,7 @@ def main(
     if not (sys.stdin.isatty() and sys.stdout.isatty()):  # a pipe or CI: no questions
         typer.echo(ctx.get_help())
         raise typer.Exit()
-    _session(dev)
+    _session()
 
 
 @contextmanager
@@ -86,81 +83,43 @@ def _weighting(config, cache, on_event=None) -> Iterator:
         )
 
 
-def _session(dev: bool) -> None:
-    """The welcome page, the questions, the live panel and the report (docs/specs/12)."""
+def _session() -> None:
+    """The welcome page, the questions, the live panel and the report (docs/specs/12, 14)."""
     import os
     from datetime import UTC, datetime
 
-    from sluice.agents.llm import ENV_KEY
+    from sluice.news import freshness
     from sluice.session import flow
 
     console = Console()
     flow.welcome(console)
-    key = os.environ.get(ENV_KEY, "").strip()
-    if not key:
-        typer.echo(f"{ENV_KEY} is not set (put it in .env).", err=True)
+    current = flow.load_current(os.environ)
+    if isinstance(current, str):
+        typer.echo(f"Cannot run the council: {current}.", err=True)
         raise typer.Exit(code=2)
-    from sluice.news import freshness
-
+    council, pipeline = current
     now = datetime.now(UTC)
     plan = flow.ask(
-        console, now, dev, news=lambda: freshness.check(now), import_news=freshness.import_collected
+        console,
+        now,
+        council,
+        pipeline,
+        news=lambda: freshness.check(now),
+        import_news=freshness.import_collected,
     )
     if plan is None:
         typer.echo("Nothing run.")
         raise typer.Exit(code=1)
-    flow.save_last(plan, dev)
-    _run_plan(plan, console, key)
+    flow.save_last(plan)
+    _run_council(plan, council, pipeline, console)
 
 
-def _run_plan(plan, console: Console, key: str) -> None:
-    """Run what the questions settled on, with the live panel, then print the report."""
-    from datetime import UTC, datetime
-
-    from sluice.agents.config import load_config
-    from sluice.agents.graph import build_graph, open_checkpointer
-    from sluice.agents.llm import DeepSeekClient
-    from sluice.agents.prefetch import backtest_decision_time
-    from sluice.costs import Tally
-    from sluice.session import run as session
-    from sluice.session.panel import Board
-
-    if plan.council is not None:
-        _run_council(plan, console)
-        return
-    config = load_config(plan.config)
-    if plan.day is None:
-        mode, decision_time = "adhoc", datetime.now(UTC)
-        when = f"ad hoc, {decision_time:%Y-%m-%d %H:%M} UTC"
-    else:
-        mode, decision_time = "backtest", backtest_decision_time(plan.day)
-        when = f"backtest {plan.day}"
-    title = f"sluice · {plan.ticker} · {when} · {config.version}-{config.digest}"
-    live = session.fits(console)
-    board = Board(title, config, Tally())
-    on_event = session.listener(board, console, live)
-    checkpointer = open_checkpointer()
-    try:
-        with _session_deps(config, DeepSeekClient(key), on_event) as deps:
-            graph = build_graph(deps, checkpointer)
-            try:
-                state = session.execute(
-                    graph, config, plan.ticker, decision_time, mode, board, console, live
-                )
-            except KeyboardInterrupt:
-                _stopped(mode)
-    finally:
-        checkpointer.conn.close()
-    if not session.finish(state, board, console):
-        raise typer.Exit(code=1)
-
-
-def _run_council(plan, console: Console) -> None:
+def _run_council(plan, council, pipeline, console: Console) -> None:
     """A multi-model council run (docs/specs/13): decided now, never a backtest."""
     import os
     from datetime import UTC, datetime
 
-    from sluice.agents.config import council_run_id, load_config, load_council
+    from sluice.agents.config import council_run_id
     from sluice.agents.council import CouncilDeps, build_council_graph, run_council
     from sluice.agents.council_state import COUNCIL_STATE_MODELS
     from sluice.agents.graph import open_checkpointer
@@ -169,12 +128,6 @@ def _run_council(plan, console: Console) -> None:
     from sluice.session import run as session
     from sluice.session.panel import Board, council_steps
 
-    council = load_council(plan.council)
-    pipeline = load_config(council.pipeline)
-    missing = [k for k in council.required_keys(pipeline) if not os.environ.get(k, "").strip()]
-    if missing:
-        typer.echo(f"{', '.join(missing)} not set (put them in .env): nothing run.", err=True)
-        raise typer.Exit(code=2)
     decision_time = datetime.now(UTC)
     title = (
         f"sluice · {plan.ticker} · ad hoc, {decision_time:%Y-%m-%d %H:%M} UTC · "
@@ -198,7 +151,7 @@ def _run_council(plan, console: Console) -> None:
                     live,
                 )
             except KeyboardInterrupt:
-                _stopped("adhoc")
+                _stopped()
     finally:
         checkpointer.conn.close()
     if not session.finish_council(state, council, board, console):
@@ -250,11 +203,9 @@ def _session_deps(config, client, on_event) -> Iterator:
         )  # fmt: skip
 
 
-def _stopped(mode: str) -> None:
-    again = "Run the same choices again to continue from where it stopped."
-    if mode == "adhoc":
-        again = "An ad hoc run decides as of now, so it starts afresh; answers "
-        again += "already received come from the cache without paying again."
+def _stopped() -> None:
+    again = "A run decides as of now, so the next one starts afresh; answers "
+    again += "already received come from the cache without paying again."
     typer.echo(f"Stopped. {again}", err=True)
     raise typer.Exit(code=130) from None
 

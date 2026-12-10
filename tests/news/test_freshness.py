@@ -4,7 +4,6 @@ import itertools
 import json
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from rich.console import Console
 
 from sluice.news import freshness
@@ -197,11 +196,6 @@ def test_a_missing_pull_is_only_reported():
     assert problems == [
         f"The newest collected news is from 2026-12-01 10:00 UTC, 30 hours ago: run {PULL} first."
     ]
-
-
-@pytest.mark.parametrize("mode, checked", [("adhoc", True), ("backtest", False)])
-def test_only_a_decision_made_now_checks_the_news(mode, checked):
-    assert flow.checks_news(mode) is checked
 
 
 # --- import marks (docs/specs/15: live collection must not hide an archive not imported) ---
