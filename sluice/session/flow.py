@@ -22,7 +22,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from sluice import __version__
+from sluice import __version__, paths
 from sluice.agents import council_archive
 from sluice.agents.config import (
     CONFIG_ROOT,
@@ -40,7 +40,7 @@ from sluice.session.panel import model_name
 from sluice.session.report import SESSIONS
 from sluice.universe import UNIVERSE, canonical
 
-LAST = Path("data/local/session-last.json")
+LAST = paths.LAST_SESSION
 TICKER = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
 BANNER = r"""
      _       _
@@ -95,7 +95,7 @@ def load_current(
         return f"no council config to run ({exc})"
     pipeline = load_config(council.pipeline, root)
     if missing := [k for k in council.required_keys(pipeline) if not environ.get(k, "").strip()]:
-        return f"{', '.join(missing)} not set (put them in .env)"
+        return f"{', '.join(missing)} not set; run `sluice init`"
     return council, pipeline
 
 

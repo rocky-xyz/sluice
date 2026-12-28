@@ -69,17 +69,11 @@ def test_not_imported_and_not_pulled_are_both_said():
     assert len(state.problems()) == 2
 
 
-def test_without_an_archive_the_store_s_newest_item_decides():
-    old = judge({}, {"yfinance": at(30)}, NOW)
-    assert old.stale and not old.archive and not old.unimported
-    assert old.problems()[0].endswith("run sluice news collect first.")
-    assert judge({}, {"yfinance": at(3)}, NOW).fresh
-
-
-def test_an_empty_store_without_an_archive_says_so():
-    assert judge({}, {}, NOW).problems() == [
-        "The news store is empty: run sluice news collect first."
-    ]
+def test_without_an_archive_nothing_is_said():
+    # every run collects its news live, so an old or empty store is not in the way
+    for stored in ({}, {"yfinance": at(30)}):
+        state = judge({}, stored, NOW)
+        assert state.fresh and state.problems() == []
 
 
 # --- reading the archive and the store ---
@@ -129,6 +123,10 @@ def test_an_archive_just_imported_is_fresh(tmp_path):
     with NewsStore(tmp_path / "news.db") as store:
         store.add([_item(1, "finnhub", datetime(2026, 12, 2, 14, 0, tzinfo=UTC))])
     assert freshness.check(NOW, tmp_path / "raw", tmp_path / "news.db").fresh
+
+
+def test_a_new_user_s_empty_store_is_not_in_the_way(tmp_path):
+    assert freshness.check(NOW, tmp_path / "raw", tmp_path / "news.db").problems() == []
 
 
 # --- the session's questions ---

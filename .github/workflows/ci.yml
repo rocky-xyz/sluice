@@ -20,3 +20,20 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run pytest -q
+
+  # As a user gets it: the wheel alone, away from the checkout.
+  install:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - run: uv build --wheel
+      - run: uv venv "$RUNNER_TEMP/venv"
+      - run: uv pip install --python "$RUNNER_TEMP/venv" dist/*.whl
+      - run: bash .github/check_installed.sh "$RUNNER_TEMP/venv"

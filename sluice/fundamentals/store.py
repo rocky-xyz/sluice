@@ -4,10 +4,9 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from sluice import paths
 from sluice.fundamentals.alphavantage import FUNCTIONS, AlphaVantageError, Client, QuotaExceeded
 from sluice.universe import canonical
-
-DEFAULT_ROOT = Path("data/local/raw/alphavantage")
 
 
 class Quarter(BaseModel):
@@ -53,7 +52,7 @@ def _number(text: object) -> float | None:
 class FundamentalsStore:
     """The vendor's answers kept as files, one per statement and ticker, and read from there."""
 
-    def __init__(self, root: str | Path = DEFAULT_ROOT) -> None:
+    def __init__(self, root: str | Path = paths.STATEMENTS) -> None:
         self.root = Path(root)
 
     def _path(self, function: str, ticker: str) -> Path:

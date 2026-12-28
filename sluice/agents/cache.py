@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
-DEFAULT_PATH = Path("data/local/llm_cache.db")
+from sluice import paths
 
 # Unlike the news database this cannot be rebuilt: every row was paid for.
 _SCHEMA = """
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS calls (
 class CallCache:
     """Answers of LLM calls by request hash. An answer, once stored, is never replaced."""
 
-    def __init__(self, path: str | Path = DEFAULT_PATH) -> None:
+    def __init__(self, path: str | Path = paths.LLM_CACHE_DB) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # Analysts run side by side on worker threads and share this connection.

@@ -15,3 +15,6 @@ tool-call limits. It is kept byte for byte as it was at the tag `research-final`
 and cached answers stay valid; it still holds the settings of roles sluice
 no longer runs (the debate, the research manager, follow-up questions), which
 are read and ignored.
+
+Both folders are shipped inside the package, so an installed sluice runs the
+council its version was released with; in a checkout these files are read.

@@ -7,10 +7,10 @@ from typing import Self
 
 from pydantic import BaseModel
 
+from sluice import paths
 from sluice.market_calendar import close_of
 from sluice.universe import canonical
 
-DEFAULT_PATH = Path("data/local/prices.db")
 # Far enough back for 250 trading days before the first decision day of the study (2026-01).
 HISTORY_START = date(2024, 1, 1)
 
@@ -56,7 +56,7 @@ class PriceStore:
 
     def __init__(
         self,
-        path: str | Path = DEFAULT_PATH,
+        path: str | Path = paths.PRICES_DB,
         fetch: Fetch | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         history_start: date = HISTORY_START,  # how far back a fetch goes
