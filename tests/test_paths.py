@@ -86,6 +86,15 @@ def test_keys_are_read_from_the_home_s_env_file(tmp_path):
     assert in_a_new_process(tmp_path, code, SLUICE_HOME=str(home)) == "from-home"
 
 
+def test_configs_come_from_the_checkout_then_the_package(tmp_path):
+    packaged = tmp_path / "_configs"
+    assert paths.find_configs(REPO, packaged) == REPO / "configs"
+    # an editable install run from elsewhere has nothing packaged
+    assert paths.find_configs(tmp_path, packaged) == REPO / "configs"
+    packaged.mkdir()
+    assert paths.find_configs(tmp_path, packaged) == packaged
+
+
 def test_no_module_writes_a_data_path_of_its_own():
     for source in (REPO / "sluice").rglob("*.py"):
         assert 'Path("data' not in source.read_text(), source

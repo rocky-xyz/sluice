@@ -36,6 +36,11 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["sluice"]
 
+# An installed sluice has no checkout to read its configs from (sluice/paths.py).
+[tool.hatch.build.targets.wheel.force-include]
+"configs/council" = "sluice/_configs/council"
+"configs/pipeline" = "sluice/_configs/pipeline"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["integration: needs network or API keys; skipped by default"]
