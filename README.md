@@ -73,26 +73,38 @@ tests/
 
 ## Install
 
-Requires Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/rocky-xyz/sluice.git
-cd sluice
-uv sync            # creates .venv from uv.lock, including the dev tools
+uv tool install git+https://github.com/rocky-xyz/sluice
+sluice init      # asks for the API keys, checks them and saves them
+sluice           # in a terminal: a ticker, analysed now by the council
 ```
 
-Run commands with `uv run` (for example `uv run sluice --version`), or
-activate the environment once with `source .venv/bin/activate`; the examples
-below assume it is active.
+| Key | Needed | For |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | yes | the analysts and one member |
+| `OPENROUTER_API_KEY` | yes | the Gemini and Qwen members |
+| `ANTHROPIC_API_KEY` | yes | the Claude chair |
+| `FINNHUB_API_KEY` | no | two weeks of news; without it only Yahoo's latest items |
+| `ALPHA_VANTAGE_API_KEY` | no | quarterly statements; without it the fundamentals analyst has none |
 
-API keys are read from the environment or from a local `.env` file; see
-`.env.example`. The council needs `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`
-(Gemini and Qwen) and `ANTHROPIC_API_KEY` (the chair).
+`sluice init` checks each key with a request that generates nothing, except
+Alpha Vantage's, whose free key allows only 25 calls a day. A key that cannot be
+checked, for example offline, is saved all the same. Run it again to change a
+key; Enter keeps the one already set. Keys set in the environment win over the
+saved ones.
+
+Everything sluice stores is in `~/.sluice`: the keys in `.env`, readable by you
+only, and the data under `data/`. Set `SLUICE_HOME` to keep it elsewhere. Run
+from the top of a source checkout, sluice uses the checkout itself, and its
+`configs/`. Data paths in this README are relative to that directory.
 
 ## Usage
 
 ```bash
 sluice                                   # in a terminal: a ticker, analysed now by the council
+sluice init                              # set or check the API keys
 sluice --version
 sluice news collect                      # fetch recent Yahoo Finance news for the universe
 sluice news collect --tickers NVDA,AMD   # or for chosen tickers
@@ -110,9 +122,10 @@ stops; outside a terminal it only prints the help. The estimate is the mean
 cost of this council version's archived runs, or assumed token counts before
 there are any; a run costs about $0.12 to $0.16 (December 2026).
 
-Before running, it checks that the news store is fresh. When the collection
-repository under `data/raw/` holds news the store lacks, it offers to import it
-on the spot (about ten seconds). When the newest collected news is more than a
+Each run fetches its ticker's own news (see Data). With a collection repository
+in `data/`, it also checks first that the news store is fresh. When `data/raw/`
+holds news the store lacks, it offers to import it on the spot (about ten
+seconds). When the newest collected news is more than a
 day old, it says so with the command to run
 (`git -C data pull && sluice news import`; it never runs git itself) and asks
 "Run anyway?", defaulting to no.
@@ -148,7 +161,7 @@ listed with the time they can be scored.
 `sluice council run` makes those runs regular: it decides every ticker (by
 default the 11 companies) as of one moment, so they share a decision day.
 Before any model is asked it refuses to start during the New York session,
-on news more than a day old, on a ticker without the price history its bands
+on collected news more than a day old, on a ticker without the price history its bands
 need, or on statements whose latest quarter ended more than 152 days ago
 (92 for the report, 60 for the vendor), naming the command that fixes it.
 Collected news not yet in the store is imported first. Without `--yes` it
@@ -160,7 +173,7 @@ A schedule for the forward test: every fifth trading day, after the US close
 (Beijing morning, before 9 when DeepSeek is off-peak),
 
 ```bash
-git -C data pull && sluice news import
+git -C data pull && sluice news import   # only with a collection repository
 sluice council run            # look at the checks and the estimate
 sluice council run --yes      # about $0.15 a ticker
 ```
@@ -177,13 +190,13 @@ the store, so the database can always be rebuilt. Reprints (same headline within
 of the decision time, its publisher when known, and the trading session it was
 published in (pre-market, regular, post-market or closed, from the NYSE
 calendar). Scheduled collection runs in a separate private data repository,
-cloned to `data/`; items collected by hand are archived under `data/local/` so
-they never conflict with it.
+cloned to `data/`; sluice works without it. Items collected by hand are archived
+under `data/local/` so they never conflict with it.
 
-A run first collects the ticker's news from Yahoo Finance. A ticker outside the
-scheduled collection also gets its Finnhub news over the news analyst's window
-(one request a day, about 15 seconds; needs `FINNHUB_API_KEY`), and so does any
-ticker when Yahoo fails. What could not be collected is reported as a gap and
+A run first collects the ticker's news from Yahoo Finance, then its Finnhub news
+over the news analyst's window (one request a day, about 15 seconds; needs
+`FINNHUB_API_KEY`). Finnhub is skipped only when Yahoo answered and the scheduled
+collection covers the ticker, with Finnhub news from the last 24 hours. What could not be collected is reported as a gap and
 the run goes on with what is stored. A ticker outside the studied universe is
 marked as having no backtest evidence.
 
@@ -209,9 +222,15 @@ and is left out of the four-quarter valuation.
 ## Development
 
 ```bash
+git clone https://github.com/rocky-xyz/sluice.git
+cd sluice
+uv sync            # creates .venv from uv.lock, including the dev tools
 uv run ruff check .
 uv run pytest -q   # tests marked `integration` are skipped by default
 ```
+
+In the checkout, run commands with `uv run` (for example `uv run sluice init`),
+or activate the environment once with `source .venv/bin/activate`.
 
 ## Background
 
