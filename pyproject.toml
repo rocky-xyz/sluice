@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sluice"
-version = "0.1.0"
+version = "0.2.0"
 description = "Multi-model council for equity research: tool-using analysts, several models weighing scenarios, a Claude chair."
 readme = "README.md"
 requires-python = ">=3.11"
