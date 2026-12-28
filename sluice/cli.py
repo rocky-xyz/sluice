@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -39,12 +40,14 @@ def main(
     load_dotenv(paths.ENV_FILE)  # API keys live there; real environment variables win
     if ctx.invoked_subcommand is not None:
         return
-    import sys
-
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):  # a pipe or CI: no questions
+    if not _in_terminal():  # a pipe or CI: no questions
         typer.echo(ctx.get_help())
         raise typer.Exit()
     _session()
+
+
+def _in_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def _need_home() -> None:
@@ -135,6 +138,49 @@ def _stopped() -> None:
     again += "already received come from the cache without paying again."
     typer.echo(f"Stopped. {again}", err=True)
     raise typer.Exit(code=130) from None
+
+
+@app.command("init")
+def init() -> None:
+    """Set up the API keys: asks for each, checks it, and saves them for this user only."""
+    import os
+    from getpass import getpass
+
+    from dotenv import dotenv_values
+
+    from sluice.session import keys
+
+    if not _in_terminal():
+        typer.echo(f"sluice init asks questions: run it in a terminal, or edit {paths.ENV_FILE}.",
+                   err=True)  # fmt: skip
+        raise typer.Exit(code=2)
+    _need_home()
+    console = Console()
+    console.print(f"The keys are kept in {paths.ENV_FILE}, readable by you only.", markup=False)
+    try:
+        new = keys.ask_all(console, os.environ, getpass)
+    except (KeyboardInterrupt, EOFError):
+        typer.echo("\nStopped; nothing was changed.", err=True)
+        raise typer.Exit(code=130) from None
+    stored = dotenv_values(paths.ENV_FILE)
+    # .env was loaded at the start and does not replace what the shell had set
+    shadowed = [k for k in new if os.environ.get(k) and os.environ[k] != (stored.get(k) or "")]
+    try:
+        keys.save(paths.ENV_FILE, new)
+    except OSError as exc:
+        typer.echo(f"Cannot write {paths.ENV_FILE}: {exc.strerror or exc}.", err=True)
+        raise typer.Exit(code=2) from None
+    console.print(f"\nSaved {', '.join(new)}." if new else "\nNo key was changed.", markup=False)
+    if shadowed:
+        console.print(
+            f"Your shell also sets {', '.join(shadowed)}, and that value is used instead of "
+            "the one just saved.", style="yellow", markup=False,
+        )  # fmt: skip
+    if lacking := keys.missing({**os.environ, **new}):
+        console.print(f"The council still needs {', '.join(lacking)}: run sluice init again.",
+                      style="yellow", markup=False)  # fmt: skip
+    else:
+        console.print("Ready: run sluice to analyse a stock.", markup=False)
 
 
 @council_app.command("score")
@@ -281,7 +327,7 @@ def fundamentals_fetch(
 
     key = os.environ.get("ALPHA_VANTAGE_API_KEY", "").strip()
     if not key:
-        typer.echo("ALPHA_VANTAGE_API_KEY is not set (put it in .env).", err=True)
+        typer.echo("ALPHA_VANTAGE_API_KEY is not set: run sluice init.", err=True)
         raise typer.Exit(code=2)
     symbols = [t for t in tickers.split(",") if t.strip()]
     result = fetch(symbols, Client(key), FundamentalsStore(raw_dir), refresh=refresh)

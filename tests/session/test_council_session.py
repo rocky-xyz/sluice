@@ -56,7 +56,7 @@ def test_with_every_key_the_current_council_runs(root):
 def test_a_missing_key_names_what_is_missing(root):
     keys = {"DEEPSEEK_API_KEY": "d", "OPENROUTER_API_KEY": " "}
     reason = flow.load_current(keys, root)
-    assert reason == "ANTHROPIC_API_KEY, OPENROUTER_API_KEY not set (put them in .env)"
+    assert reason == "ANTHROPIC_API_KEY, OPENROUTER_API_KEY not set; run `sluice init`"
 
 
 def test_the_benchmark_itself_gets_no_council(root):

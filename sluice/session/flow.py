@@ -95,7 +95,7 @@ def load_current(
         return f"no council config to run ({exc})"
     pipeline = load_config(council.pipeline, root)
     if missing := [k for k in council.required_keys(pipeline) if not environ.get(k, "").strip()]:
-        return f"{', '.join(missing)} not set (put them in .env)"
+        return f"{', '.join(missing)} not set; run `sluice init`"
     return council, pipeline
 
 
