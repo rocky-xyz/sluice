@@ -11,7 +11,7 @@ names the version `sluice` runs. The council runs only for decisions made now,
 never in a backtest.
 
 `pipeline/v3.toml` is that pipeline version: the analysts' models, prompts and
-tool-call limits. It is kept byte for byte as it was on `main`, so its digest
-and cached answers stay valid; it still holds the settings of roles this branch
+tool-call limits. It is kept byte for byte as it was at the tag `research-final`, so its digest
+and cached answers stay valid; it still holds the settings of roles sluice
 no longer runs (the debate, the research manager, follow-up questions), which
 are read and ignored.

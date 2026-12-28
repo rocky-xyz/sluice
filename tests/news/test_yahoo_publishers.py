@@ -10,7 +10,7 @@ LATER = datetime(2027, 1, 1, tzinfo=UTC)
 
 
 def attempted(raw_dir, providers: dict[int, str | None]) -> None:
-    """Attempts as `sluice news resolve-publishers` logged them on `main`, by Finnhub url."""
+    """Attempts as `sluice news resolve-publishers` logged them at `research-final`, by Finnhub url."""
     path = raw_dir / LOG_DIR / "2026-10-18.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(

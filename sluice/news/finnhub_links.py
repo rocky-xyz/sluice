@@ -1,4 +1,4 @@
-"""Where Finnhub's article links lead, as recorded on `main` by `sluice news resolve-links`.
+"""Where Finnhub's article links lead, as recorded at `research-final` by `sluice news resolve-links`.
 
 Finnhub gives a redirect, not the article's address. The links followed so far
 are kept in the raw archive; `finnhub.import_archive` applies them again to a

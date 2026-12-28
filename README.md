@@ -8,17 +8,17 @@ chair gives the rating.
 This is a research and decision-support tool. It does not place orders, and
 nothing here is financial advice.
 
-> **This is the `council-only` branch.** It keeps only the council and the data
-> it needs. The research project it came from (per-item news scoring, learned
-> weights, sizing in code, portfolio backtests, guarded self-improvement, and
-> the one evaluation on a sealed test period) is on `main`; see Background.
+> sluice keeps only the council and the data it needs. The research project it
+> came from (per-item news scoring, learned weights, sizing in code, portfolio
+> backtests, guarded self-improvement, and the one evaluation on a sealed test
+> period) is kept at the tag [`research-final`](https://github.com/rocky-xyz/sluice/tree/research-final);
+> see Background.
 
 ## How a run works
 
 ![sluice council: sources, point-in-time stores, the price bands, three tool-using analysts, three members weighing scenarios, code pooling, a Claude chair, and what a run leaves](assets/council.svg)
 
-The diagram is plain SVG (`assets/council.svg`), drawn in the style of `main`'s
-architecture diagram.
+The diagram is plain SVG (`assets/council.svg`).
 
 - **Bands.** The scenarios are the stock's excess return over SPY from the next
   open to ten trading days later landing above, inside or below ±0.43 × a robust
@@ -78,7 +78,6 @@ Requires Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/rocky-xyz/sluice.git
 cd sluice
-git switch council-only
 uv sync            # creates .venv from uv.lock, including the dev tools
 ```
 
@@ -216,7 +215,7 @@ uv run pytest -q   # tests marked `integration` are skipped by default
 
 ## Background
 
-On `main`, sluice is a full research pipeline: news scored item by item with
+At the tag `research-final`, sluice is a full research pipeline: news scored item by item with
 Jev, source and event-type weights fitted from event studies, a bull/bear
 debate and a research manager, position sizing in code, walk-forward portfolio
 backtests, and an evolution loop whose changes pass a gate only if they beat
@@ -226,7 +225,7 @@ run-to-run noise. Its one evaluation on a sealed test period (50 trading days,
 volatility scaling, ignoring the ratings, was the best strategy; with so few
 days every difference was within noise. The council was added after that
 evaluation, for decisions made now; it has not been backtested and cannot be.
-This branch keeps it alone, with the analysts' tool loop it runs on.
+The current version keeps it alone, with the analysts' tool loop it runs on.
 
 ## Acknowledgements
 

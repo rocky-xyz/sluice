@@ -28,7 +28,7 @@ def item(n: int, source: str = "Yahoo", **overrides) -> dict:
 
 
 def followed(raw_dir, links: dict[int, str | None]) -> None:
-    """Links as `sluice news resolve-links` recorded them on `main`."""
+    """Links as `sluice news resolve-links` recorded them at `research-final`."""
     path = raw_dir / LINKS / "2026-01-11.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(

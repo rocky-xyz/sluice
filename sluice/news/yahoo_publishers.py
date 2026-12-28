@@ -1,4 +1,4 @@
-"""Publishers read from Yahoo-hosted pages, as recorded on `main` by `sluice news resolve-publishers`.
+"""Publishers read from Yahoo-hosted pages, as recorded at `research-final` by `sluice news resolve-publishers`.
 
 Finnhub's "source" for many Yahoo-hosted articles is just the aggregator, not
 the original publisher; the page names the true one. Every attempt was logged
