@@ -14,19 +14,21 @@ looked at.
 """
 
 import json
+import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from sluice import paths
 from sluice.news import finnhub, yahoo
 from sluice.news.archive import ImportResult
 from sluice.news.store import NewsStore
 
-RAW = Path("data/raw")
+RAW = paths.COLLECTED
 SOURCES = (yahoo.SOURCE, finnhub.SOURCE)
 MAX_AGE = timedelta(hours=24)  # collection runs hourly on weekdays, every 4 hours at weekends
-PULL = "git -C data pull && sluice news import"
+PULL = f"git -C {shlex.quote(str(paths.DATA))} pull && sluice news import"
 COLLECT = "sluice news collect"
 
 
@@ -98,7 +100,7 @@ def newest_collected(raw: Path = RAW, sources: tuple[str, ...] = SOURCES) -> dic
     return out
 
 
-def check(now: datetime, raw: Path = RAW, db: Path = Path("data/news.db")) -> Freshness:
+def check(now: datetime, raw: Path = RAW, db: Path = paths.NEWS_DB) -> Freshness:
     collected = newest_collected(raw)
     with NewsStore(db) as store:
         imported = store.newest_fetched()
@@ -127,7 +129,7 @@ def describe(folder: Path, result: ImportResult) -> str:
     )
 
 
-def import_collected(raw: Path = RAW, db: Path = Path("data/news.db")) -> str:
+def import_collected(raw: Path = RAW, db: Path = paths.NEWS_DB) -> str:
     """`sluice news import` for the collected archive only; one line on what it added."""
     with NewsStore(db) as store:
         results = import_directory(raw, store, raw)

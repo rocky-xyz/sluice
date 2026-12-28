@@ -9,12 +9,13 @@ run id already in the file means it is there.
 import json
 from pathlib import Path
 
+from sluice import paths
 from sluice.agents.config import CouncilConfig
 from sluice.agents.council_state import CouncilState
 from sluice.agents.scenarios import SCENARIOS
 from sluice.costs import at_list_price
 
-ARCHIVE = Path("data/local/council/archive.jsonl")
+ARCHIVE = paths.COUNCIL_ARCHIVE
 
 
 def record(state: CouncilState, council: CouncilConfig) -> dict:

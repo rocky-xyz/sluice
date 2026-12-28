@@ -14,6 +14,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from sluice import paths
 from sluice.agents import roles, scenarios
 from sluice.agents.config import CouncilConfig
 from sluice.agents.council_state import CouncilState, dump_council_state
@@ -21,7 +22,7 @@ from sluice.agents.state import AnalystState
 from sluice.news.labels import BENCHMARK
 from sluice.session.panel import LABELS, model_name
 
-SESSIONS = Path("data/local/sessions")
+SESSIONS = paths.SESSIONS
 RATING_STYLES = {
     "buy": "bold green",
     "overweight": "green",

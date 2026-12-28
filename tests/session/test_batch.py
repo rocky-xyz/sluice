@@ -266,7 +266,7 @@ def test_the_summary_names_what_to_run_again(two, tmp_path):
 def test_the_command_refuses_without_keys(monkeypatch):
     for key in ("DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.setenv(key, "")
-    monkeypatch.setattr("sluice.cli.load_dotenv", lambda: None)
+    monkeypatch.setattr("sluice.cli.load_dotenv", lambda path: None)
     result = CliRunner().invoke(app, ["council", "run"])
     assert result.exit_code == 2
     assert "not set" in result.output

@@ -10,11 +10,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from sluice import paths
 from sluice.news import finnhub, yahoo
 from sluice.news.store import NewsStore
 from sluice.universe import UNIVERSE, canonical
 
-RAW = Path("data/local/raw")  # live items are archived apart from the collection repository
+RAW = paths.LOCAL_RAW  # live items are archived apart from the collection repository
 WAITS = (30.0,)  # after an HTTP 429: one wait, then give up; a person is waiting
 
 

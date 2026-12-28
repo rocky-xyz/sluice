@@ -7,11 +7,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from sluice import paths
 from sluice.agents import indicators
 from sluice.agents.llm import ANTHROPIC_KEY, Effort, key_for
 from sluice.agents.state import make_run_id
 
-CONFIG_ROOT = Path("configs")
+CONFIG_ROOT = paths.CONFIGS
 # The analysts a config may pick (docs/specs/10-configurable-components.md), in the
 # order their reports are keyed; the same names as their report channels.
 ANALYST_KEYS = ("market", "news", "fundamentals")

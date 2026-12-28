@@ -18,6 +18,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from sluice import paths
 from sluice.agents import events, loop, roles
 from sluice.agents.config import PipelineConfig
 from sluice.agents.llm import CachedLLM
@@ -27,7 +28,6 @@ from sluice.fundamentals.store import FundamentalsStore
 from sluice.news.store import NewsStore
 from sluice.prices.store import PriceStore
 
-DEFAULT_CHECKPOINTS = Path("data/local/checkpoints.db")
 ANALYSTS_DONE = "analysts_done"  # waits for every chosen analyst
 
 
@@ -128,7 +128,7 @@ def add_analysts(graph: StateGraph, deps: Deps, add: Add, after: str) -> None:
 
 
 def open_checkpointer(
-    path: str | Path = DEFAULT_CHECKPOINTS, models: tuple[type, ...] = STATE_MODELS
+    path: str | Path = paths.CHECKPOINTS_DB, models: tuple[type, ...] = STATE_MODELS
 ) -> SqliteSaver:
     """SQLite checkpoints that can read back `models`. The caller closes `.conn`."""
     path = Path(path)

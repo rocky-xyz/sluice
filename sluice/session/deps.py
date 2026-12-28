@@ -11,9 +11,9 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
 from typing import ParamSpec, TypeVar
 
+from sluice import paths
 from sluice.agents.cache import CallCache
 from sluice.agents.config import PipelineConfig
 from sluice.agents.events import OnEvent
@@ -51,7 +51,7 @@ def session_deps(
     finnhub_key = os.environ.get("FINNHUB_API_KEY", "").strip()
     news_client = finnhub.Client(finnhub_key, waits=live.WAITS) if finnhub_key else None
     with (
-        NewsStore(Path("data/news.db")) as store,
+        NewsStore(paths.NEWS_DB) as store,
         PriceStore(fetch=fetch_bars) as prices,
         CallCache() as cache,
     ):

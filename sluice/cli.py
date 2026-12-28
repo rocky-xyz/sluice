@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from rich.console import Console
 from rich.table import Table
 
-from sluice import __version__
+from sluice import __version__, paths
 from sluice.universe import COMPANIES, UNIVERSE
 
 DATA = "Data"  # the group of `sluice --help`
@@ -36,7 +36,7 @@ def main(
         False, "--version", callback=_version, is_eager=True, help="Show the version and exit."
     ),
 ) -> None:
-    load_dotenv()  # API keys live in a local .env; real environment variables win
+    load_dotenv(paths.ENV_FILE)  # API keys live there; real environment variables win
     if ctx.invoked_subcommand is not None:
         return
     import sys
@@ -45,6 +45,12 @@ def main(
         typer.echo(ctx.get_help())
         raise typer.Exit()
     _session()
+
+
+def _need_home() -> None:
+    if problem := paths.home_problem(paths.HOME):
+        typer.echo(f"{problem[0].upper()}{problem[1:]}.", err=True)
+        raise typer.Exit(code=2)
 
 
 def _session() -> None:
@@ -56,6 +62,7 @@ def _session() -> None:
     from sluice.session import flow
 
     console = Console()
+    _need_home()
     flow.welcome(console)
     current = flow.load_current(os.environ)
     if isinstance(current, str):
@@ -136,15 +143,15 @@ def council_score(
         str | None,
         typer.Option("--council", help="Council version; default: the one council/CURRENT names."),
     ] = None,
-    archive: Annotated[Path, typer.Option("--archive", help="The archive of council runs.")] = Path(
-        "data/local/council/archive.jsonl"
-    ),
+    archive: Annotated[
+        Path, typer.Option("--archive", help="The archive of council runs.")
+    ] = paths.COUNCIL_ARCHIVE,
     out: Annotated[
         Path, typer.Option("--out", help="Where the Markdown report is written.")
-    ] = Path("data/local/council/scores.md"),
+    ] = paths.COUNCIL_SCORES,
     prices_db: Annotated[
         Path, typer.Option("--prices", help="The price store; missing days come from Yahoo.")
-    ] = Path("data/local/prices.db"),
+    ] = paths.PRICES_DB,
 ) -> None:
     """Score archived council runs whose ten days are over, against two baselines. Calls no model."""
     from datetime import UTC, datetime
@@ -202,6 +209,7 @@ def council_run(
     from sluice.session.deps import session_deps
 
     console = Console()
+    _need_home()
     current = flow.load_current(os.environ)
     if isinstance(current, str):
         typer.echo(f"Cannot run the council: {current}.", err=True)
@@ -260,7 +268,7 @@ def fundamentals_fetch(
     ] = ",".join(COMPANIES),
     raw_dir: Annotated[
         Path, typer.Option("--raw-dir", help="Where the vendor's answers are kept.")
-    ] = Path("data/local/raw/alphavantage"),
+    ] = paths.STATEMENTS,
     refresh: Annotated[
         bool, typer.Option("--refresh", help="Fetch again what is already stored.")
     ] = False,
@@ -294,10 +302,10 @@ def news_collect(
     source: Annotated[
         str, typer.Option("--source", help="yahoo, finnhub or all. finnhub needs FINNHUB_API_KEY.")
     ] = "yahoo",
-    db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = Path("data/news.db"),
+    db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = paths.NEWS_DB,
     raw_dir: Annotated[
         Path, typer.Option("--raw-dir", help="Where raw items are archived as JSONL.")
-    ] = Path("data/local/raw"),
+    ] = paths.LOCAL_RAW,
     run_log: Annotated[
         Path | None, typer.Option("--run-log", help="Directory for per-run result records.")
     ] = None,
@@ -359,7 +367,7 @@ def news_import(
         list[Path] | None,
         typer.Option("--raw-dir", help="Raw JSONL archive to load; may be given more than once."),
     ] = None,
-    db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = Path("data/news.db"),
+    db: Annotated[Path, typer.Option("--db", help="SQLite news store.")] = paths.NEWS_DB,
 ) -> None:
     """Load archived raw items from every source into the store. Safe to repeat."""
     from sluice.news.freshness import describe, import_directory
@@ -367,7 +375,7 @@ def news_import(
 
     console = Console()
     with NewsStore(db) as store:
-        for directory in raw_dir or [Path("data/raw"), Path("data/local/raw")]:
+        for directory in raw_dir or [paths.COLLECTED, paths.LOCAL_RAW]:
             for folder, result in import_directory(directory, store):
                 console.print(describe(folder, result))
         console.print(f"{store.rebuild_clusters()} articles are reprints of an earlier one")
