@@ -3,6 +3,7 @@
 import json
 import threading
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 from rich.console import Console
@@ -168,11 +169,11 @@ def two(tmp_path, stocked):
     return stocked
 
 
-def run(store, tmp_path, model, tickers, workers=2, run=run_council):
+def run(store, tmp_path, model, tickers, workers=2, run=run_council, origin="scheduled"):
     graph = council(store, tmp_path, model)
     console = Console(record=True, width=150)
     result = batch.run_batch(
-        graph, COUNCIL, tickers, CLOSE, console, workers,
+        graph, COUNCIL, tickers, CLOSE, console, workers, origin=origin,
         sessions=tmp_path / "sessions", archive=tmp_path / "archive.jsonl", run=run,
     )  # fmt: skip
     return result, console.export_text()
@@ -239,7 +240,7 @@ def test_ctrl_c_runs_out_what_started_and_cancels_the_rest(two, tmp_path):
 
     console = Interrupted(record=True, width=150)
     result = batch.run_batch(
-        council(two, tmp_path, Panel()), COUNCIL, ["NVDA", "AMD", "KO"], CLOSE, console, 1,
+        council(two, tmp_path, Panel()), COUNCIL, ["NVDA", "AMD", "KO"], CLOSE, console, 1, origin="scheduled",
         sessions=tmp_path / "sessions", archive=tmp_path / "archive.jsonl", run=slow_amd,
     )  # fmt: skip
     assert result.stopped
@@ -257,9 +258,11 @@ def test_the_summary_names_what_to_run_again(two, tmp_path):
         done=[batch.Done("NVDA", None, "x", None, False)], not_run=["AMD"], stopped=True
     )
     when = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-    lines = batch.summary(result, Tally(), when, when, workers=3)
+    lines = batch.summary(result, Tally(), when, when, workers=3, origin="on_demand")
     assert lines[0] == "0 rated, 1 failed, 1 not run (stopped)."
     assert lines[-1].endswith("sluice council run --tickers NVDA,AMD --workers 3 --yes")
+    lines = batch.summary(result, Tally(), when, when, workers=3, origin="scheduled")
+    assert lines[-1].endswith("--tickers NVDA,AMD --workers 3 --scheduled --yes")
 
 
 # --- the command ---
@@ -272,6 +275,63 @@ def test_the_command_refuses_without_keys(monkeypatch):
     result = CliRunner().invoke(app, ["council", "run"])
     assert result.exit_code == 2
     assert "not set" in result.output
+
+
+@pytest.fixture
+def command(monkeypatch):
+    """`sluice council run` with keys and a passing preflight; the runs asked for are recorded."""
+    for key in ("DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(key, "fake")
+    monkeypatch.setattr("sluice.cli.load_dotenv", lambda path: None)
+    checked = batch.Preflight(["NVDA"])
+    monkeypatch.setattr(batch, "preflight", lambda *a, **k: checked)
+    monkeypatch.setattr("sluice.agents.graph.open_checkpointer", lambda **k: MagicMock())
+    monkeypatch.setattr("sluice.session.deps.session_deps", lambda *a: MagicMock())
+    monkeypatch.setattr("sluice.agents.council.build_council_graph", lambda *a: None)
+    asked = []
+
+    def run_batch(*args, origin):
+        asked.append(origin)
+        return batch.Batch()
+
+    monkeypatch.setattr(batch, "run_batch", run_batch)
+
+    def invoke(*options):
+        result = CliRunner().invoke(app, ["council", "run", *options], env={"COLUMNS": "200"})
+        return result, asked
+
+    return invoke, checked
+
+
+def test_without_yes_no_model_is_asked_and_the_origin_is_said(command):
+    invoke, _ = command
+    result, asked = invoke()
+    assert result.exit_code == 0 and asked == []
+    assert "Archived as on demand" in result.output
+    result, asked = invoke("--scheduled")
+    assert result.exit_code == 0 and asked == []
+    assert "Archived as scheduled" in result.output
+
+
+def test_a_failed_check_runs_nothing_even_with_yes(command):
+    invoke, checked = command
+    checked.problems.append("The New York session is open.")
+    result, asked = invoke("--yes")
+    assert result.exit_code == 2 and asked == []
+    assert "Nothing run." in result.output
+
+
+def test_a_batch_is_on_demand_unless_it_is_said_to_be_scheduled(command):
+    invoke, _ = command
+    invoke("--yes")
+    _, asked = invoke("--yes", "--scheduled")
+    assert asked == ["on_demand", "scheduled"]
+
+
+@pytest.mark.parametrize("origin", ["scheduled", "on_demand"])
+def test_the_archive_keeps_a_batch_s_origin(two, tmp_path, origin):
+    run(two, tmp_path, Panel(), ["NVDA"], origin=origin)
+    assert json.loads((tmp_path / "archive.jsonl").read_text())["origin"] == origin
 
 
 def test_archive_lines_of_a_batch_are_scored_like_any_other(two, tmp_path):

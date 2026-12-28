@@ -4,7 +4,8 @@ The forward test needs runs that are many, regular and comparable. A batch
 decides every ticker as of the same moment, after the US close, on fresh news
 and current statements; it checks all that before any model is asked, and a
 ticker that fails leaves the others alone. Each run is the interactive one,
-saved and archived the same way, so the two kinds are scored together.
+saved and archived the same way. Only a batch run with `--scheduled` counts for
+the forward test (docs/specs/20): the archive keeps that with each run.
 """
 
 from collections.abc import Callable
@@ -162,7 +163,7 @@ Run = Callable[[CompiledStateGraph, CouncilConfig, str, datetime], CouncilState]
 
 
 def _finish(
-    ticker: str, future: Future, council: CouncilConfig, sessions: Path, archive: Path
+    ticker: str, future: Future, council: CouncilConfig, origin: str, sessions: Path, archive: Path
 ) -> Done:
     """Save and archive a finished run, on the main thread: one writer for the archive."""
     try:
@@ -170,7 +171,7 @@ def _finish(
     except Exception as exc:  # noqa: BLE001 - one ticker's error must not stop the others
         return Done(ticker, None, f"{type(exc).__name__}: {exc}", None, False)
     saved = save_council(state, sessions)
-    archived = council_archive.append(state, council, archive)
+    archived = council_archive.append(state, council, origin, archive)
     failure = None if state.get("chair") is not None else state["meta"].failure or "no rating"
     return Done(ticker, state, failure, saved, archived)
 
@@ -197,6 +198,8 @@ def run_batch(
     decision_time: datetime,
     console: Console,
     workers: int = 4,
+    *,
+    origin: str,
     sessions: Path = SESSIONS,
     archive: Path = council_archive.ARCHIVE,
     run: Run = run_council,
@@ -213,7 +216,7 @@ def run_batch(
 
     def finish(future: Future) -> None:
         handled.add(future)
-        done = _finish(futures[future], future, council, sessions, archive)
+        done = _finish(futures[future], future, council, origin, sessions, archive)
         batch.done.append(done)
         console.print(line(done, council), markup=False)
 
@@ -239,7 +242,7 @@ def run_batch(
 
 
 def summary(
-    batch: Batch, tally: Tally, started: datetime, ended: datetime, workers: int
+    batch: Batch, tally: Tally, started: datetime, ended: datetime, workers: int, origin: str
 ) -> list[str]:
     ok = len(batch.done) - len(batch.failed)
     lines = [f"{ok} rated, {len(batch.failed)} failed" + (
@@ -256,7 +259,8 @@ def summary(
     lines.append(f"Spent {spend(tally, started, ended).describe()}.")
     again = batch.failed + batch.not_run
     if again:
+        scheduled = " --scheduled" if origin == council_archive.SCHEDULED else ""
         lines.append(f"Failed or not run: {', '.join(again)}. To run only those, at a new "
                      f"decision time: sluice council run --tickers {','.join(again)} "
-                     f"--workers {workers} --yes")  # fmt: skip
+                     f"--workers {workers}{scheduled} --yes")  # fmt: skip
     return lines

@@ -56,6 +56,7 @@ def row(**changes) -> dict:
         "aggregate": {"up": 0.4, "base": 0.3, "down": 0.3, "dispersion": 0.2, "level": "medium"},
         "chair": {"model": "c", "rating": "overweight", "confidence": 0.5},
         "cost_usd": 0.15,
+        "origin": "scheduled",
     }
     return line | changes
 
@@ -214,6 +215,38 @@ def test_unreadable_lines_and_other_versions_are_skipped_and_counted(tmp_path, p
     assert [s.run.run_id for s in scores.scored] == ["NVDA_x_r0"]
     assert [p.run.run_id for p in scores.pending] == ["late"]
     assert scores.other_versions == 1
+
+
+def test_a_line_without_an_origin_is_on_demand_and_an_unknown_one_unreadable(tmp_path):
+    path = tmp_path / "archive.jsonl"
+    old = {k: v for k, v in row(run_id="old").items() if k != "origin"}
+    lines = [old, row(run_id="new"), row(run_id="odd", origin="adhoc")]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    before = path.read_bytes()
+    runs, malformed = cs.read_archive(path)
+    assert [(r.run_id, r.origin) for r in runs] == [("old", "on_demand"), ("new", "scheduled")]
+    assert malformed == 1 and path.read_bytes() == before
+
+
+def test_each_origin_is_scored_as_if_the_archive_held_no_other(prices):
+    later = (DECIDED + timedelta(minutes=5)).isoformat()
+    scheduled = [run(run_id="s1"), run(run_id="s2", decision_time=later)]
+    # on demand: other forecasts and another decision day, still pending or closed
+    wrong = {"up": 0.02, "base": 0.08, "down": 0.9}
+    demanded = [
+        run(run_id="d1", origin="on_demand", aggregate=wrong, chair={"rating": "sell"}),
+        run(run_id="d2", origin="on_demand", decision_time="2026-12-10T21:30:00+00:00"),
+        run(run_id="d3", origin="on_demand", council_digest="ffffffff"),
+    ]
+    mixed = [demanded[0], scheduled[0], demanded[1], scheduled[1], demanded[2]]
+    both = cs.score_by_origin(mixed, prices, AFTER, "v1", "d5467f7c")
+    for origin, alone in (("scheduled", scheduled), ("on_demand", demanded)):
+        expected = cs.score(alone, prices, AFTER, "v1", "d5467f7c")
+        assert both[origin] == expected
+        for name in expected.forecasters():
+            assert both[origin].edge(name) == expected.edge(name)
+        assert both[origin].chair() == expected.chair()
+    assert both["scheduled"].mean(cs.POOLED) != both["on_demand"].mean(cs.POOLED)
 
 
 def test_a_missing_archive_has_nothing_to_score(tmp_path):

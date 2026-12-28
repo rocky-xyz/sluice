@@ -161,6 +161,14 @@ and sell when it trails; hold is not counted). The report is printed and
 written to `data/local/council/scores.md`; runs whose window is still open are
 listed with the time they can be scored.
 
+Only runs made on a schedule count. A run made because something happened says
+how the council does on such days, not on ordinary ones, so the archive keeps
+each run's origin: `scheduled` for `sluice council run --scheduled`, `on_demand`
+for everything else. The report gives the scheduled runs first, as the forward
+test, and the on-demand ones apart, marked as a biased sample; the two are never
+added up. sluice records what you say and cannot tell whether a run really was on
+schedule: use `--scheduled` only for days fixed beforehand.
+
 `sluice council run` makes those runs regular: it decides every ticker (by
 default the 11 companies) as of one moment, so they share a decision day.
 Before any model is asked it refuses to start during the New York session,
@@ -177,8 +185,8 @@ A schedule for the forward test: every fifth trading day, after the US close
 
 ```bash
 git -C data pull && sluice news import   # only with a collection repository
-sluice council run            # look at the checks and the estimate
-sluice council run --yes      # about $0.15 a ticker
+sluice council run --scheduled         # look at the checks and the estimate
+sluice council run --scheduled --yes   # about $0.15 a ticker
 ```
 
 for about three months, then `sluice council score` once the last windows

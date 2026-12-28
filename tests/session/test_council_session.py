@@ -205,8 +205,8 @@ def test_the_council_state_is_saved_whole(stocked, tmp_path):  # noqa: F811
 def test_a_successful_run_is_archived_once(stocked, tmp_path):  # noqa: F811
     state = go(council(stocked, tmp_path, Panel(members={"gemini": [_view_off_by(0.005)]})))
     archive = tmp_path / "council" / "archive.jsonl"
-    assert council_archive.append(state, COUNCIL, archive)
-    assert not council_archive.append(state, COUNCIL, archive)
+    assert council_archive.append(state, COUNCIL, "on_demand", archive)
+    assert not council_archive.append(state, COUNCIL, "on_demand", archive)
     [line] = archive.read_text().splitlines()
     row = json.loads(line)
     assert row["run_id"] == state["meta"].run_id
@@ -217,6 +217,7 @@ def test_a_successful_run_is_archived_once(stocked, tmp_path):  # noqa: F811
     assert row["chair"] == {"model": "claude-opus-5-5", "rating": "overweight", "confidence": 0.55}
     assert row["bands"]["upper"] == pytest.approx(-row["bands"]["lower"])
     assert row["cost_usd"] > 0
+    assert row["origin"] == "on_demand"
     assert row["unpriced"] == ["deepseek-fast"]  # the test analysts' made-up model
 
 
@@ -229,8 +230,15 @@ def _view_off_by(extra: float) -> str:
 def test_a_failed_run_is_not_archived(stocked, tmp_path):  # noqa: F811
     state = go(council(stocked, tmp_path, Panel(chair=[chair_answer("N9")])))
     archive = tmp_path / "archive.jsonl"
-    assert not council_archive.append(state, COUNCIL, archive)
+    assert not council_archive.append(state, COUNCIL, "on_demand", archive)
     assert not archive.exists()
+
+
+def test_an_unknown_origin_is_refused_and_nothing_written(stocked, tmp_path):  # noqa: F811
+    state = go(council(stocked, tmp_path, Panel()))
+    with pytest.raises(ValueError, match="unknown origin"):
+        council_archive.append(state, COUNCIL, "adhoc", tmp_path / "archive.jsonl")
+    assert not (tmp_path / "archive.jsonl").exists()
 
 
 def test_finish_prints_saves_and_archives(stocked, tmp_path):  # noqa: F811
@@ -242,7 +250,8 @@ def test_finish_prints_saves_and_archives(stocked, tmp_path):  # noqa: F811
     text = console.export_text().replace("\n", "")
     assert "IV. Chair" in text and "Archived for scoring in" in text
     assert (tmp_path / "sessions" / f"{state['meta'].run_id}.json").exists()
-    assert len(archive.read_text().splitlines()) == 1
+    [line] = archive.read_text().splitlines()
+    assert json.loads(line)["origin"] == "on_demand"  # a session is never a scheduled run
 
     again = Console(record=True, width=120)
     assert session.finish_council(state, COUNCIL, b, again, tmp_path / "sessions", archive)

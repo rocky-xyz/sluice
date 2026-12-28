@@ -3,7 +3,9 @@
 The line holds what a later scoring command needs and nothing it can redo:
 the bands, each member's probabilities (normalised), the pooled view, the
 chair's rating and what the run's answers cost. A run is written once: its
-run id already in the file means it is there.
+run id already in the file means it is there. It also says why the run was
+made (docs/specs/20): on a schedule fixed beforehand, or because the user
+wanted a look. Lines written before that was kept have no origin.
 """
 
 import json
@@ -16,6 +18,8 @@ from sluice.agents.scenarios import SCENARIOS
 from sluice.costs import at_list_price
 
 ARCHIVE = paths.COUNCIL_ARCHIVE
+SCHEDULED, ON_DEMAND = "scheduled", "on_demand"
+ORIGINS = (SCHEDULED, ON_DEMAND)
 
 
 def record(state: CouncilState, council: CouncilConfig) -> dict:
@@ -84,12 +88,18 @@ def archived(run_id: str, path: Path = ARCHIVE) -> bool:
     return any(row.get("run_id") == run_id for row in _rows(path))
 
 
-def append(state: CouncilState, council: CouncilConfig, path: Path = ARCHIVE) -> bool:
-    """Add the run's line; False when it failed or is already there."""
+def append(state: CouncilState, council: CouncilConfig, origin: str, path: Path = ARCHIVE) -> bool:
+    """Add the run's line; False when it failed or is already there.
+
+    `origin` has no default, so that no way of running the council forgets to say.
+    """
+    if origin not in ORIGINS:
+        raise ValueError(f"unknown origin: {origin}")
     meta = state["meta"]
     if meta.status != "ok" or state.get("chair") is None or archived(meta.run_id, path):
         return False
+    line = record(state, council) | {"origin": origin}
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as out:
-        out.write(json.dumps(record(state, council), ensure_ascii=False) + "\n")
+        out.write(json.dumps(line, ensure_ascii=False) + "\n")
     return True

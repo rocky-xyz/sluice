@@ -10,6 +10,10 @@ baselines that use no model, the stock's recent volatility and one third each.
 The ranked probability score (RPS) is the main measure, the log score a second
 one; a forecaster's edge over the volatility baseline gets an interval from
 resampling whole decision days. Nothing here calls a model.
+
+Runs made on a schedule and runs made on demand are scored apart and never
+added up (docs/specs/20): a run made because something happened says how the
+council does on such days, not on ordinary ones.
 """
 
 import json
@@ -21,6 +25,7 @@ from itertools import pairwise
 from pathlib import Path
 from random import Random
 
+from sluice.agents.council_archive import ON_DEMAND, ORIGINS
 from sluice.agents.council_state import MIN_PROBABILITY
 from sluice.agents.scenarios import HORIZON
 from sluice.market_calendar import close_of, last_closed_session, next_open_after, nth_trading_day
@@ -61,6 +66,7 @@ class Run:
     pooled: Probabilities
     members: dict[str, Probabilities]
     rating: str
+    origin: str  # one of `ORIGINS`
 
     @property
     def day(self) -> date:
@@ -76,6 +82,9 @@ def _run(row: dict) -> Run:
     decision_time = datetime.fromisoformat(row["decision_time"])
     if decision_time.tzinfo is None:
         raise ValueError("decision time without a UTC offset")
+    origin = row.get("origin", ON_DEMAND)  # the lines before it was kept were trials
+    if origin not in ORIGINS:
+        raise ValueError(f"unknown origin: {origin}")
     return Run(
         run_id=row["run_id"],
         ticker=row["ticker"],
@@ -87,6 +96,7 @@ def _run(row: dict) -> Run:
         pooled=_probabilities(row["aggregate"]),
         members={name: _probabilities(view) for name, view in row["members"].items()},
         rating=row["chair"]["rating"],
+        origin=origin,
     )
 
 
@@ -314,7 +324,6 @@ class Scores:
     scored: list[Scored] = field(default_factory=list)
     pending: list[Pending] = field(default_factory=list)
     other_versions: int = 0  # archived runs of another council version or digest
-    malformed: int = 0  # archive lines that could not be read
 
     def forecasters(self) -> list[str]:
         """Pooled first, then the members, then the baselines."""
@@ -352,3 +361,13 @@ def score(runs: list[Run], prices: PriceStore, now: datetime, version: str, dige
             continue
         scores.scored.append(score_run(run, result, volatility_baseline(run, prices)))
     return scores
+
+
+def score_by_origin(
+    runs: list[Run], prices: PriceStore, now: datetime, version: str, digest: str
+) -> dict[str, Scores]:
+    """`score` of each origin's runs alone, as if the archive held no others."""
+    return {
+        origin: score([r for r in runs if r.origin == origin], prices, now, version, digest)
+        for origin in ORIGINS
+    }

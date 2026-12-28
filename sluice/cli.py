@@ -213,18 +213,17 @@ def council_score(
     runs, malformed = cs.read_archive(archive)
     now = datetime.now(UTC)
     with PriceStore(prices_db, fetch=fetch_bars) as prices:
-        scores = cs.score(runs, prices, now, config.version, config.digest)
-    scores.malformed = malformed
+        scores = cs.score_by_origin(runs, prices, now, config.version, config.digest)
     console = Console()
-    if not scores.scored and not scores.pending:
+    if not any(s.scored or s.pending for s in scores.values()):
         console.print(f"No archived runs of council {label} in {archive} to score.", markup=False)
-        for line in score_report.headline(scores, label)[1:]:
+        for line in score_report.skipped(scores, malformed):
             console.print(line, markup=False)
         return
-    for part in score_report.terminal(scores, label):
+    for part in score_report.terminal(scores, label, malformed):
         console.print(part)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(score_report.markdown(scores, label, now))
+    out.write_text(score_report.markdown(scores, label, now, malformed))
     console.print(f"Written to {out}", markup=False)
 
 
@@ -239,12 +238,19 @@ def council_run(
     yes: Annotated[
         bool, typer.Option("--yes", help="Run; without it only the checks and the estimate.")
     ] = False,
+    scheduled: Annotated[
+        bool,
+        typer.Option(
+            "--scheduled", help="A run on your fixed schedule: it counts as forward test."
+        ),
+    ] = False,
 ) -> None:
     """Run the council on several tickers as of one moment, after the US close (docs/specs/18)."""
     import os
     from datetime import UTC, datetime
 
     from sluice.agents.council import CouncilDeps, build_council_graph
+    from sluice.agents.council_archive import ON_DEMAND, SCHEDULED
     from sluice.agents.council_state import COUNCIL_STATE_MODELS
     from sluice.agents.graph import open_checkpointer
     from sluice.agents.llm import routed_client
@@ -286,6 +292,14 @@ def council_run(
         f"${estimate.dollars * len(check.tickers):.2f} in all.",
         markup=False,
     )
+    origin = SCHEDULED if scheduled else ON_DEMAND
+    if scheduled:
+        console.print("Archived as scheduled: these runs count for the forward test.")
+    else:
+        console.print(
+            "Archived as on demand, scored apart from the forward test; "
+            "add --scheduled for a run on your schedule."
+        )
     if not yes:
         console.print("Checks passed. Add --yes to run, decided as of then.", markup=False)
         return
@@ -296,10 +310,12 @@ def council_run(
     try:
         with session_deps(pipeline, routed_client(os.environ), tally) as deps:
             graph = build_council_graph(CouncilDeps(deps, council), checkpointer)
-            result = batch.run_batch(graph, council, check.tickers, decision_time, console, workers)
+            result = batch.run_batch(
+                graph, council, check.tickers, decision_time, console, workers, origin=origin
+            )
     finally:
         checkpointer.conn.close()
-    for text in batch.summary(result, tally, started, datetime.now().astimezone(), workers):
+    for text in batch.summary(result, tally, started, datetime.now().astimezone(), workers, origin):
         console.print(text, markup=False)
     if result.stopped:
         raise typer.Exit(code=130)

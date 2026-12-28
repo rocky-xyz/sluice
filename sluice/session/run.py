@@ -73,9 +73,12 @@ def finish_council(
     root: Path = SESSIONS,
     archive: Path = council_archive.ARCHIVE,
 ) -> bool:
-    """As `finish`, and a successful run's line added to the council archive."""
+    """As `finish`, and a successful run's line added to the council archive.
+
+    A run from the session is always one the user wanted now, never a scheduled one.
+    """
     _close(council_report(state, council), save_council(state, root), board, console)
-    if council_archive.append(state, council, archive):
+    if council_archive.append(state, council, council_archive.ON_DEMAND, archive):
         console.print(f"Archived for scoring in {archive}", markup=False)
     return state.get("chair") is not None
 
