@@ -81,6 +81,9 @@ sluice init      # asks for the API keys, checks them and saves them
 sluice           # in a terminal: a ticker, analysed now by the council
 ```
 
+If the shell cannot find `sluice`, run `uv tool update-shell` and open a new
+terminal.
+
 | Key | Needed | For |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | yes | the analysts and one member |
