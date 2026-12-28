@@ -1,5 +1,6 @@
-"""News collected live for a decision made now (docs/specs/15, task 16.1)."""
+"""News collected live for a decision made now (docs/specs/15, 19; tasks 16.1, 20.3)."""
 
+import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -51,10 +52,20 @@ class Finnhub:
         ]  # fmt: skip
 
 
+def collection(tmp_path, hours_old: float, source: str = "finnhub") -> None:
+    """The scheduled collection's archive, its newest record this old."""
+    folder = tmp_path / "collected" / source
+    folder.mkdir(parents=True)
+    fetched = (NOW - timedelta(hours=hours_old)).isoformat()
+    record = {"ticker": "NVDA", "fetched_at": fetched, "raw": {}}
+    (folder / f"{fetched[:10]}.jsonl").write_text(json.dumps(record) + "\n")
+
+
 def run(store, tmp_path, ticker, finnhub, yahoo=yahoo_items, lookback_days=14):
     return live.collect(
         ticker, NOW, lookback_days, store, finnhub,
-        yahoo_fetch=yahoo, raw_dir=tmp_path / "raw", now=lambda: NOW,
+        yahoo_fetch=yahoo, raw_dir=tmp_path / "raw",
+        collected=tmp_path / "collected", now=lambda: NOW,
     )  # fmt: skip
 
 
@@ -80,12 +91,41 @@ def test_the_window_follows_the_config(store, tmp_path):
 
 
 def test_a_collected_ticker_with_yahoo_working_does_not_ask_finnhub(store, tmp_path):
+    collection(tmp_path, hours_old=24)
     finnhub = Finnhub()
     assert run(store, tmp_path, "NVDA", finnhub) == []
     assert finnhub.asked == []
 
 
+def test_without_a_collection_a_studied_ticker_is_fetched_as_any_other(store, tmp_path):
+    finnhub = Finnhub()
+    assert run(store, tmp_path, "NVDA", finnhub) == []
+    assert len(finnhub.asked) == 15
+
+
+def test_a_collection_more_than_a_day_old_is_not_relied_on(store, tmp_path):
+    collection(tmp_path, hours_old=24.1)
+    finnhub = Finnhub()
+    run(store, tmp_path, "NVDA", finnhub)
+    assert len(finnhub.asked) == 15
+
+
+def test_a_recent_yahoo_archive_does_not_stand_in_for_finnhub_s(store, tmp_path):
+    collection(tmp_path, hours_old=1, source="yfinance")
+    finnhub = Finnhub()
+    run(store, tmp_path, "NVDA", finnhub)
+    assert len(finnhub.asked) == 15
+
+
+def test_a_ticker_outside_the_collection_is_fetched_however_recent_it_is(store, tmp_path):
+    collection(tmp_path, hours_old=1)
+    finnhub = Finnhub()
+    run(store, tmp_path, "ANT", finnhub)
+    assert len(finnhub.asked) == 15
+
+
 def test_a_collected_ticker_asks_finnhub_when_yahoo_fails(store, tmp_path):
+    collection(tmp_path, hours_old=1)
     finnhub = Finnhub()
     reasons = run(store, tmp_path, "NVDA", finnhub, yahoo=yahoo_down)
     assert reasons == [
@@ -101,6 +141,7 @@ def test_no_finnhub_key_is_said_and_the_run_goes_on(store, tmp_path):
 
 
 def test_no_key_matters_only_when_finnhub_is_needed(store, tmp_path):
+    collection(tmp_path, hours_old=1)
     assert run(store, tmp_path, "NVDA", None) == []
 
 

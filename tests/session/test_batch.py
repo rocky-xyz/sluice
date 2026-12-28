@@ -22,7 +22,7 @@ from tests.agents.test_council import COUNCIL, Panel, council
 from tests.fundamentals.statements import stock
 from tests.prices.series import series
 
-FRESH = Freshness(unimported=(), stale=False, newest=CLOSE, age=timedelta(hours=1), archive=True)
+FRESH = Freshness(unimported=(), stale=False, newest=CLOSE, age=timedelta(hours=1))
 # Monday 2026-11-30 after the close: 21:30 UTC is 16:30 Eastern
 EVENING = datetime(2026, 11, 30, 21, 30, tzinfo=UTC)
 
@@ -67,7 +67,7 @@ def test_no_batch_starts_during_the_session(moment, open_):
 
 
 def test_during_the_session_nothing_else_is_checked():
-    waiting = Freshness(("yahoo",), False, CLOSE, timedelta(hours=1), True)
+    waiting = Freshness(("yahoo",), False, CLOSE, timedelta(hours=1))
     result, imported = check(["NVDA"], now=datetime(2026, 11, 30, 15, 0, tzinfo=UTC), news=waiting)
     assert len(result.problems) == 1 and "session is open" in result.problems[0]
     assert imported == []
@@ -97,14 +97,14 @@ def test_stale_statements_refuse_with_the_command_to_fetch_them(tmp_path):
 
 
 def test_with_yes_collected_news_is_imported_and_checked_again():
-    waiting = Freshness(("yahoo",), False, CLOSE, timedelta(hours=1), True)
+    waiting = Freshness(("yahoo",), False, CLOSE, timedelta(hours=1))
     result, imported = check(["NVDA"], news=waiting)
     assert imported == [1]
     assert result.problems == [] and result.notes == ["Imported 3 new news items."]
 
 
 def test_without_yes_nothing_is_imported_but_it_is_said():
-    waiting = Freshness(("yahoo",), False, CLOSE, timedelta(hours=1), True)
+    waiting = Freshness(("yahoo",), False, CLOSE, timedelta(hours=1))
     result, imported = check(["NVDA"], news=waiting, confirmed=False)
     assert imported == []
     assert result.problems == []
@@ -112,9 +112,11 @@ def test_without_yes_nothing_is_imported_but_it_is_said():
 
 
 def test_stale_news_refuses_with_the_command_to_run():
-    old = Freshness((), True, CLOSE, timedelta(hours=30), True)
+    old = Freshness((), True, CLOSE, timedelta(hours=30))
     result, _ = check(["NVDA"], news=old)
-    assert len(result.problems) == 1 and "git -C data pull && sluice news import" in result.problems[0]
+    assert (
+        len(result.problems) == 1 and "git -C data pull && sluice news import" in result.problems[0]
+    )
 
 
 def test_the_benchmark_a_bad_ticker_and_a_short_history_are_refused():

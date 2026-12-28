@@ -9,8 +9,8 @@ fetch time the archive held when it was last imported (docs/specs/15). A
 decision made now collects news for its ticker straight into the store, so the
 store's own newest fetch time cannot tell whether the archive was imported; it
 is used only for a source not imported since marks were kept. Without an
-archive (no collection repository cloned), only the store's own newest item is
-looked at.
+archive (no collection repository cloned) there is nothing to be behind of:
+every run collects its ticker's news live (docs/specs/19).
 """
 
 import json
@@ -29,16 +29,14 @@ RAW = paths.COLLECTED
 SOURCES = (yahoo.SOURCE, finnhub.SOURCE)
 MAX_AGE = timedelta(hours=24)  # collection runs hourly on weekdays, every 4 hours at weekends
 PULL = f"git -C {shlex.quote(str(paths.DATA))} pull && sluice news import"
-COLLECT = "sluice news collect"
 
 
 @dataclass(frozen=True)
 class Freshness:
     unimported: tuple[str, ...]  # sources whose collected records the store lacks
-    stale: bool  # the newest news is older than the limit, or there is none
-    newest: datetime | None  # the newest collected record; without an archive, stored item
+    stale: bool  # the newest collected record is older than the limit
+    newest: datetime | None  # the newest collected record; None without an archive
     age: timedelta | None
-    archive: bool  # an archive of collected records was found
 
     @property
     def fresh(self) -> bool:
@@ -53,14 +51,10 @@ class Freshness:
                 "run sluice news import first."
             )
         if self.stale:
-            if self.newest is None:
-                out.append(f"The news store is empty: run {COLLECT} first.")
-            else:
-                when = f"{self.newest:%Y-%m-%d %H:%M} UTC, {self.age / timedelta(hours=1):.0f} hours ago"
-                if self.archive:
-                    out.append(f"The newest collected news is from {when}: run {PULL} first.")
-                else:
-                    out.append(f"The news store's newest item is from {when}: run {COLLECT} first.")
+            when = (
+                f"{self.newest:%Y-%m-%d %H:%M} UTC, {self.age / timedelta(hours=1):.0f} hours ago"
+            )
+            out.append(f"The newest collected news is from {when}: run {PULL} first.")
         return out
 
 
@@ -71,16 +65,14 @@ def judge(
     max_age: timedelta = MAX_AGE,
 ) -> Freshness:
     """How fresh the store is, from each source's newest collected and imported fetch time."""
-    if collected:
-        unimported = tuple(
-            sorted(s for s, t in collected.items() if s not in imported or t > imported[s])
-        )
-        newest = max(collected.values())
-    else:
-        unimported, newest = (), max(imported.values(), default=None)
-    age = None if newest is None else now - newest
-    stale = age is None or age > max_age
-    return Freshness(unimported, stale, newest, age, bool(collected))
+    if not collected:
+        return Freshness((), False, None, None)
+    unimported = tuple(
+        sorted(s for s, t in collected.items() if s not in imported or t > imported[s])
+    )
+    newest = max(collected.values())
+    age = now - newest
+    return Freshness(unimported, age > max_age, newest, age)
 
 
 def newest_collected(raw: Path = RAW, sources: tuple[str, ...] = SOURCES) -> dict[str, datetime]:
@@ -103,9 +95,8 @@ def newest_collected(raw: Path = RAW, sources: tuple[str, ...] = SOURCES) -> dic
 def check(now: datetime, raw: Path = RAW, db: Path = paths.NEWS_DB) -> Freshness:
     collected = newest_collected(raw)
     with NewsStore(db) as store:
-        imported = store.newest_fetched()
-        if collected:  # a mark, where there is one, says how far the archive was imported
-            imported |= store.import_marks()
+        # a mark, where there is one, says how far the archive was imported
+        imported = store.newest_fetched() | store.import_marks()
     return judge(collected, imported, now)
 
 
